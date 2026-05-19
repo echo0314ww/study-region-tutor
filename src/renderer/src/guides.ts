@@ -7,6 +7,32 @@ interface ReleaseGuideContent {
 }
 
 const releaseGuidesByVersion: Record<string, ReleaseGuideContent> = {
+  '2.0.0': {
+    title: 'v2.0.0 新增功能',
+    subtitle: '设置流程、学习库筛选、安全边界、跨平台打包和文档入口更新。',
+    steps: [
+      {
+        title: '首次打开更稳',
+        body: '设置向导和版本向导的弹出顺序已经统一，渲染异常会落入可恢复卡片，不再直接白屏。',
+        action: '如果界面异常，可先尝试重置当前面板；仍无法恢复时再重新加载应用。'
+      },
+      {
+        title: '学习库筛选更细',
+        body: '学习库新增难度筛选和按更新日期范围过滤，结果面板复习反馈也补齐“很熟练”，追问框支持 Ctrl/Cmd+Enter 快捷发送。',
+        action: '复习前可先按难度、日期和待复习状态缩小范围，再批量导出当前筛选结果。'
+      },
+      {
+        title: '安全和代理边界更清晰',
+        body: 'Renderer CSP、KaTeX 清理、Token 失效哨兵、代理健康信息隐藏、监听地址和访问日志配置都已加固。',
+        action: '维护代理服务时优先查看 docs/proxy.md 和 .env.example，不要把 API Key 或 Token 写入前端存储。'
+      },
+      {
+        title: '发布和文档入口已瘦身',
+        body: '接手文档统一到 docs/START_HERE.md，代理配置示例统一到 .env.example；根目录 open-dev-tabs.bat 已迁移到 scripts/，离线 OCR 语言数据放在 resources/tessdata/。',
+        action: '本地脚本、快捷方式或 IDE 任务如果仍指向旧路径，需要改到新的权威入口。'
+      }
+    ]
+  },
   '1.4.0': {
     title: 'v1.4.0 新增功能',
     subtitle: '界面国际化、架构拆分、安全加固和发布规范更新。',

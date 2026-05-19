@@ -4,7 +4,21 @@
 
 ## Unreleased
 
-暂无。
+- 暂无。
+
+## v2.0.0
+
+**迁移提示：**旧的 `docs/codex-handoff.md` 已合并到 `docs/START_HERE.md`，`docs/proxy-config.example.env` 已统一到 `.env.example`；如果本地脚本或快捷方式仍指向根目录 `open-dev-tabs.bat`，请改用 `scripts/open-dev-tabs.bat` 或 `npm run dev:tabs`。离线 OCR 语言数据请放在 `resources/tessdata/`。开发环境请升级到 Node.js `>=22.12.0`，不再使用 Node 18 / 20 运行项目校验。
+
+- 设置向导和版本向导的弹出顺序更稳定，避免首次打开时互相抢占。
+- 模型 / Prompt 评测在代理模式下会沿用当前有效代理地址。
+- 对话复制增加失败兜底和反馈；当前题复习反馈补齐“很熟练”。
+- 学习库新增难度筛选和按更新日期范围过滤，结果面板追问框支持 `Ctrl/Cmd+Enter` 快捷发送。
+- 设置面板键盘焦点、按钮标注、复习分段控件和整体视觉层级做了优化；渲染异常会落入可恢复卡片，不再直接白屏。
+- 结果、设置、公告和向导等重型界面按需加载，减少初始启动时需要加载的界面代码。
+- 安全和打包边界继续收紧：Renderer CSP 不再允许任意 HTTPS 连接，代理服务新增监听地址、健康信息隐藏和访问日志配置，离线 OCR 可通过 `resources/tessdata/` 随包提供语言数据。
+- 依赖栈升级到 Electron 42、electron-builder 26、electron-vite 5、Vite 7、Vitest 4 和 happy-dom 20，修复发布前的高危依赖审计阻断。
+- 新增 macOS dmg 和 Linux AppImage 打包脚本，并补充安全、测试、排障文档、GitHub Issue 模板和更完整的发布检查。
 
 ## v1.4.0
 

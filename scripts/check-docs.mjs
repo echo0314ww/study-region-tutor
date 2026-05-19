@@ -9,6 +9,7 @@ const docsToScanForSecrets = [
   'PROJECT_CONTEXT.md',
   'CHANGELOG.md',
   'RELEASE_NOTES.md',
+  'SECURITY.md',
   'docs',
   'announcements'
 ];
@@ -166,6 +167,7 @@ function scanForReplacementCharacters() {
     'CHANGELOG.md',
     'RELEASE_NOTES.md',
     'CONTRIBUTING.md',
+    'SECURITY.md',
     'docs',
     'src',
     'server',
@@ -178,7 +180,7 @@ function scanForReplacementCharacters() {
     .flatMap((path) => (existsSync(projectPath(path)) ? listFiles(path) : []))
     .filter((path) => textFilePattern.test(path));
   const mojibakePattern =
-    /(?:\u00c3.|\u00c2.|\u6d93\u20ac|\u6d93\ue15f\u6783|\u9359\u6828\u79f7|\u7ead\ue1bf\ue17b|\u93b4\ue044\u6d58|\u7481\u5267\u7586|\u8930\u64b3\u58a0|\u9417\u581f\u6e70|\u934f\ue100\u61a1|\u93c2\u56e8\u3002|\u7ecb\u5b2a\u7c2d|\u9354\u72ba\u6d47|\u6434\u65c2\u6564|\u7487\u950b\u7730|\u6769\u65bf\u6d16|\u5bb8\u63d2)/;
+    /(?:\u00c3.|\u00c2.|\u6d93\u20ac|\u6d93\ue15f\u6783|\u9359\u6828\u79f7|\u7ead\ue1bf\ue17b|\u93b4\ue044\u6d58|\u7481\u5267\u7586|\u8930\u64b3\u58a0|\u9417\u581f\u6e70|\u934f\ue100\u61a1|\u93c2\u56e8\u3002|\u7ecb\u5b2a\u7c2d|\u9354\u72ba\u6d47|\u6434\u65c2\u6564|\u7487\u950b\u7730|\u6769\u65bf\u6d16|\u5bb8\u63d2|\u68f0\u6a3c\u6d30|\u93c2\u56e8\u6e70)/;
 
   for (const file of files) {
     const text = readText(file);
@@ -227,10 +229,10 @@ expectFile('.editorconfig');
 expectFile('.gitattributes');
 expectFile('.env.example');
 expectFile('CONTRIBUTING.md');
+expectFile('SECURITY.md');
 expectFile('LICENSE');
 expectContains('.gitignore', '!.env.example', '.env.example gitignore exception');
 expectFile('docs/START_HERE.md');
-expectFile('docs/codex-handoff.md');
 expectFile('docs/documentation-policy.md');
 expectFile('docs/release.md');
 expectFile('docs/proxy.md');
@@ -238,7 +240,8 @@ expectFile('docs/provider-config.md');
 expectFile('docs/announcements.md');
 expectFile('docs/release-checklist.md');
 expectFile('docs/architecture.md');
-expectFile('docs/proxy-config.example.env');
+expectFile('docs/testing.md');
+expectFile('docs/troubleshooting.md');
 expectFile('docs/decisions/0001-release-through-github-actions.md');
 expectFile('docs/decisions/0002-sensitive-config-boundary.md');
 expectFile('docs/decisions/0003-guide-update-policy.md');
@@ -250,9 +253,6 @@ expectFile('docs/templates/decision-template.md');
 expectFile('docs/templates/user-facing-change-template.md');
 expectContains('docs/START_HERE.md', '任务到文档映射');
 expectContains('docs/START_HERE.md', '发布统一走 GitHub Actions');
-expectContains('docs/codex-handoff.md', '.github/workflows/release-windows.yml');
-expectContains('docs/codex-handoff.md', 'src/shared/reasoning.ts');
-expectContains('docs/codex-handoff.md', 'docs/START_HERE.md');
 expectContains('docs/release-checklist.md', 'GitHub Actions');
 expectContains('docs/architecture.md', '.github/workflows/release-windows.yml');
 expectContains('docs/architecture.md', 'AI_PROVIDER_<ID>_API_TYPE');
@@ -265,12 +265,23 @@ expectContains('docs/announcements.md', 'release-vX.Y.Z');
 expectContains('.github/workflows/release-windows.yml', 'npm run docs:check');
 expectContains('.github/workflows/release-windows.yml', 'npm run publish:win');
 expectContains('.github/workflows/release-windows.yml', 'GITHUB_TOKEN');
-expectContains('.github/workflows/ci.yml', 'node --check server/proxy-server.mjs');
-expectContains('.github/workflows/ci.yml', 'node --check server/runtime-env.mjs');
-expectContains('.github/workflows/release-windows.yml', 'node --check server/proxy-server.mjs');
-expectContains('.github/workflows/release-windows.yml', 'node --check server/runtime-env.mjs');
 expectContains('package.json', 'node --check server/runtime-env.mjs', 'runtime-env syntax check');
+expectContains('package.json', 'node scripts/check-renderer-bundle.mjs', 'renderer bundle budget check');
+expectContains('package.json', 'node scripts/check-syntax.mjs', 'central script syntax check');
+expectContains('package.json', 'npm run security:check && npm run syntax:check', 'validate script syntax check');
+expectContains('scripts/check-syntax.mjs', 'server/proxy-server.mjs', 'proxy server syntax target');
+expectContains('scripts/check-syntax.mjs', 'server/ngrok-dev.mjs', 'ngrok script syntax target');
+expectContains('scripts/check-syntax.mjs', 'server/runtime-env.mjs', 'runtime env syntax target');
+expectContains('scripts/check-syntax.mjs', 'scripts/sync-release-notes.mjs', 'release notes syntax target');
+expectContains('scripts/check-syntax.mjs', 'scripts/check-renderer-bundle.mjs', 'bundle checker syntax target');
+expectContains('.github/workflows/ci.yml', 'npm run build:check', 'CI bundle budget build check');
+expectContains('.github/workflows/ci.yml', 'npm run syntax:check', 'CI script syntax check');
+expectContains('.github/workflows/release-windows.yml', 'npm run syntax:check', 'release script syntax check');
 expectFile('.github/pull_request_template.md');
+expectFile('.github/ISSUE_TEMPLATE/bug_report.yml');
+expectFile('.github/ISSUE_TEMPLATE/feature_request.yml');
+expectFile('resources/tessdata/README.md');
+expectContains('package.json', 'resources/tessdata', 'OCR tessdata extra resource');
 expectNotContains('.github/workflows/release-windows.yml', /^\s*workflow_dispatch\s*:/m, 'manual release workflow dispatch');
 expectContains('.github/workflows/release-windows.yml', 'Validate release tag');
 expectContains('.github/workflows/release-windows.yml', '^v\\d+\\.\\d+\\.\\d+$', 'vX.Y.Z tag validation');

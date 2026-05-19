@@ -2,12 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { OcrPreviewResult, RegionBounds, TutorSettings } from '../../../shared/types';
 import type { UiConversationTurn } from '../uiTypes';
 import {
+  cleanProxyTokenInvalidMessage,
   createRequestId,
   isCanceledError,
   isOcrPreviewResult,
   isProxyTokenInvalidMessage,
   settingsWithEffectiveProxyUrl
 } from '../uiUtils';
+import { translateMessage } from '../i18n';
+import type { MessageKey } from '../i18n';
 
 export interface UseExplainSessionReturn {
   result: string;
@@ -49,6 +52,10 @@ interface UseExplainSessionDeps {
 
 export function useExplainSession(deps: UseExplainSessionDeps): UseExplainSessionReturn {
   const { settings, overlayBounds, addProviderSwitchHint, clearSavedProxyTokenState } = deps;
+  const t = useCallback(
+    (key: MessageKey, params?: Record<string, string | number>) => translateMessage(settings.language, key, params),
+    [settings.language]
+  );
 
   const onCaptureResetRef = useRef(deps.onCaptureReset);
   const onResultOpenRef = useRef(deps.onResultOpen);
@@ -229,7 +236,7 @@ export function useExplainSession(deps: UseExplainSessionDeps): UseExplainSessio
           setConversationTurns((current) => current.filter((turn) => !idsToRemove.has(turn.id)));
         }
         setResult('');
-        setStoppedMessage('已停止当前识别/回答。');
+        setStoppedMessage(t('session.stopped'));
         setProgressText('');
         return 'canceled';
       }
@@ -238,10 +245,13 @@ export function useExplainSession(deps: UseExplainSessionDeps): UseExplainSessio
       if (isProxyTokenInvalidMessage(message)) {
         clearSavedProxyTokenState(message);
       }
-      const fallbackMessage = addProviderSwitchHint(message || '识别失败，请稍后重试。');
+      const cleanedMessage = cleanProxyTokenInvalidMessage(message);
+      const fallbackMessage = addProviderSwitchHint(cleanedMessage || t('session.explainFailed'));
+      const processingHeader = t('progress.headerProcessing');
+      const failureHeader = t('progress.headerFailure');
       const visibleMessage =
-        latestProgressTextRef.current && !fallbackMessage.includes('## 处理过程')
-          ? [latestProgressTextRef.current, '', '## 失败原因', '', fallbackMessage].join('\n')
+        latestProgressTextRef.current && !fallbackMessage.includes(processingHeader)
+          ? [latestProgressTextRef.current, '', failureHeader, '', fallbackMessage].join('\n')
           : fallbackMessage;
       setProgressText('');
       setError(visibleMessage);
@@ -251,7 +261,7 @@ export function useExplainSession(deps: UseExplainSessionDeps): UseExplainSessio
       setResult('');
       return 'error';
     },
-    [addProviderSwitchHint, clearSavedProxyTokenState]
+    [addProviderSwitchHint, clearSavedProxyTokenState, t]
   );
 
   const runExplain = useCallback(
@@ -320,7 +330,7 @@ export function useExplainSession(deps: UseExplainSessionDeps): UseExplainSessio
     const confirmedText = ocrPreview.recognizedText.trim();
 
     if (!confirmedText) {
-      setError('OCR 结果为空，请重新框选更清晰的题目区域。');
+      setError(t('session.ocrEmpty'));
       return;
     }
 
@@ -360,7 +370,7 @@ export function useExplainSession(deps: UseExplainSessionDeps): UseExplainSessio
       setIsLoading(false);
       setIsCancelling(false);
     }
-  }, [handleStreamingError, handleStreamingSuccess, isLoading, ocrPreview, settings]);
+  }, [handleStreamingError, handleStreamingSuccess, isLoading, ocrPreview, settings, t]);
 
   const sendFollowUp = useCallback(async (): Promise<void> => {
     const question = followUpText.trim();
@@ -403,10 +413,13 @@ export function useExplainSession(deps: UseExplainSessionDeps): UseExplainSessio
 
       if (outcome === 'error') {
         const message = caught instanceof Error ? caught.message : String(caught);
-        const fallbackMessage = addProviderSwitchHint(message || '追问失败，请稍后重试。');
+        const cleanedMessage = cleanProxyTokenInvalidMessage(message);
+        const fallbackMessage = addProviderSwitchHint(cleanedMessage || t('session.followUpFailed'));
+        const processingHeader = t('progress.headerProcessing');
+        const failureHeader = t('progress.headerFailure');
         const visibleMessage =
-          latestProgressTextRef.current && !fallbackMessage.includes('## 处理过程')
-            ? [latestProgressTextRef.current, '', '## 失败原因', '', fallbackMessage].join('\n')
+          latestProgressTextRef.current && !fallbackMessage.includes(processingHeader)
+            ? [latestProgressTextRef.current, '', failureHeader, '', fallbackMessage].join('\n')
             : fallbackMessage;
         setConversationTurns((current) => [
           ...current,
@@ -420,7 +433,7 @@ export function useExplainSession(deps: UseExplainSessionDeps): UseExplainSessio
       setIsLoading(false);
       setIsCancelling(false);
     }
-  }, [activeSessionId, addProviderSwitchHint, followUpText, handleStreamingError, handleStreamingSuccess, isLoading, settings]);
+  }, [activeSessionId, addProviderSwitchHint, followUpText, handleStreamingError, handleStreamingSuccess, isLoading, settings, t]);
 
   const cancelCurrentRequest = useCallback((): void => {
     const requestId = activeRequestIdRef.current;
@@ -431,9 +444,9 @@ export function useExplainSession(deps: UseExplainSessionDeps): UseExplainSessio
 
     cancelingRequestIdRef.current = requestId;
     setIsCancelling(true);
-    setStoppedMessage('正在停止当前识别/回答...');
+    setStoppedMessage(t('session.stopping'));
     void window.studyTutor.cancelRequest({ requestId });
-  }, [isLoading]);
+  }, [isLoading, t]);
 
   const endCurrentQuestion = useCallback(async (): Promise<void> => {
     if (activeSessionId) {

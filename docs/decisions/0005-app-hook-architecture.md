@@ -1,14 +1,14 @@
 # 0005 App.tsx Hook 架构拆分
 
-## Status
+## 状态
 
-Accepted
+已采纳
 
-## Context
+## 背景
 
 `App.tsx` 增长到约 1876 行，包含 43 个 `useState`、37 个 `useCallback` 和 16 个 `useEffect`，维护成本高、职责模糊。不同业务逻辑（API 设置、讲解会话、学习库、截图流程、向导、诊断、确认弹窗）交织在同一个文件中，修改一个功能容易影响其他功能。
 
-## Decision
+## 决策
 
 将 `App.tsx` 的状态和业务逻辑拆分为 7 个自定义 Hook，主文件仅保留布局编排和 Hook 组合：
 
@@ -24,7 +24,7 @@ Accepted
 
 拆分粒度按功能域划分，每个 Hook 对外只暴露状态和操作函数。Hook 之间通过参数传递交互（如 `useExplainSession` 接收当前 API 设置），不直接互相引用内部状态。
 
-## Consequences
+## 影响
 
 - `App.tsx` 从 ~1876 行精简为 ~250 行布局编排代码。
 - 各功能域可以独立阅读、测试和修改。

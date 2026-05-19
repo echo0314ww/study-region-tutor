@@ -1,17 +1,17 @@
-# NNNN Decision Title
+# NNNN 决策标题
 
-## Status
+## 状态
 
-Proposed | Accepted | Deprecated | Superseded
+待评审 | 已采纳 | 已废弃 | 已被取代
 
-## Context
+## 背景
 
 说明问题背景、约束和为什么需要做决策。
 
-## Decision
+## 决策
 
 说明采用的方案。
 
-## Consequences
+## 影响
 
 说明收益、代价、后续维护要求和需要同步更新的文档或测试。

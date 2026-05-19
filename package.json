@@ -1,6 +1,6 @@
 {
   "name": "study-region-tutor",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "description": "A cross-platform desktop study assistant that explains selected screen regions.",
   "main": "out/main/index.js",
   "author": "Study Region Tutor Contributors",
@@ -22,8 +22,9 @@
     "ai"
   ],
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.12.0"
   },
+  "packageManager": "npm@10.8.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -35,13 +36,19 @@
     "test:coverage": "vitest run --coverage",
     "docs:check": "node scripts/check-docs.mjs",
     "security:check": "node scripts/check-security-boundaries.mjs",
-    "validate": "npm run typecheck && npm run lint && npm run test && npm run docs:check && npm run security:check",
+    "bundle:check": "node scripts/check-renderer-bundle.mjs",
+    "syntax:check": "node scripts/check-syntax.mjs",
+    "build:check": "npm run build && npm run bundle:check",
+    "validate": "npm run typecheck && npm run lint && npm run test && npm run docs:check && npm run security:check && npm run syntax:check",
+    "validate:full": "npm run validate && npm run build:check",
     "build": "electron-vite build",
     "proxy:dev": "node server/proxy-server.mjs",
     "proxy:check": "node --check server/proxy-server.mjs && node --check server/runtime-env.mjs",
     "ngrok:dev": "node server/ngrok-dev.mjs",
-    "dist": "npm run build && electron-builder --win nsis",
-    "publish:win": "npm run build && electron-builder --win nsis --publish always"
+    "dist": "npm run build:check && electron-builder --win nsis",
+    "dist:mac": "npm run build:check && electron-builder --mac dmg",
+    "dist:linux": "npm run build:check && electron-builder --linux AppImage",
+    "publish:win": "npm run build:check && electron-builder --win nsis --publish always"
   },
   "dependencies": {
     "electron-updater": "^6.8.3",
@@ -59,18 +66,19 @@
     "@typescript-eslint/eslint-plugin": "^8.18.2",
     "@typescript-eslint/parser": "^8.18.2",
     "@vitejs/plugin-react": "^4.7.0",
-    "@vitest/coverage-v8": "^2.1.9",
-    "electron": "^33.2.1",
-    "electron-builder": "^25.1.8",
-    "electron-vite": "^2.3.0",
+    "@vitest/coverage-v8": "^4.1.6",
+    "electron": "^42.1.0",
+    "electron-builder": "^26.8.1",
+    "electron-vite": "^5.0.0",
     "eslint": "^9.17.0",
     "eslint-plugin-react-hooks": "^5.1.0",
+    "happy-dom": "^20.9.0",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "typescript": "^5.7.2",
-    "vite": "^5.4.11",
-    "vitest": "^2.1.8"
+    "vite": "^7.3.3",
+    "vitest": "^4.1.6"
   },
   "build": {
     "appId": "com.studyregion.tutor",
@@ -81,6 +89,15 @@
     "files": [
       "out/**/*",
       "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/tessdata",
+        "to": "tessdata",
+        "filter": [
+          "**/*"
+        ]
+      }
     ],
     "publish": [
       {
@@ -101,6 +118,31 @@
         }
       ],
       "artifactName": "Study-Region-Tutor-Setup-${version}.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.education",
+      "artifactName": "Study-Region-Tutor-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Education",
+      "artifactName": "Study-Region-Tutor-${version}-${arch}.${ext}"
     },
     "nsis": {
       "oneClick": false,

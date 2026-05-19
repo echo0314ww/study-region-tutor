@@ -2,7 +2,70 @@
 
 ## Unreleased
 
-暂无。
+- 暂无。
+
+## v2.0.0 - 2026-05-19
+
+### 破坏性变更
+
+- BREAKING: 删除已合并到 `docs/START_HERE.md` 的旧接手文档 `docs/codex-handoff.md`，删除与 `.env.example` 重复的 `docs/proxy-config.example.env`；依赖这些路径的维护脚本需要改读 `docs/START_HERE.md` 和 `.env.example`。
+- BREAKING: 根目录 `open-dev-tabs.bat` 已迁移到 `scripts/open-dev-tabs.bat`，根目录离线 OCR `*.traineddata` 不再保留；本地快捷方式或脚本需要改用 `scripts/` 路径和 `resources/tessdata/`。
+- BREAKING: 开发与 CI 基线提升到 Node.js `>=22.12.0`，不再验证 Node 18 / 20；本地开发环境需要切换到 `.nvmrc` 指定的 Node 22。
+
+### 新增
+
+- 结果面板复习反馈补齐"很熟练"快捷入口，与学习库中的四档复习调度保持一致。
+- 新增 `SECURITY.md`、`docs/testing.md`、`docs/troubleshooting.md` 和 GitHub Issue 模板，补齐安全披露、测试策略、排障和问题收集规范。
+- 学习库筛选新增难度选择和按更新日期范围（含上下限）过滤。
+- 结果面板追问框支持 `Ctrl/Cmd+Enter` 快捷发送，并在底部展示输入提示。
+- 渲染层新增 `ErrorBoundary` 包裹整个 `App`，渲染异常落入可恢复 / 重新加载的本地化卡片，避免白屏。
+- 代理服务新增三个运行时环境变量：`TUTOR_PROXY_BIND_HOST` 控制监听地址、`TUTOR_PROXY_HIDE_HEALTH_DETAILS` 屏蔽 `/health` 敏感字段、`TUTOR_PROXY_ACCESS_LOG` 输出一行式访问日志（method/status/duration/client IP/token id）。
+- electron-builder 增加 macOS dmg（x64 + arm64）和 Linux AppImage 打包目标，配套 `npm run dist:mac` / `dist:linux`，并新增 `npm run validate:full` = `validate + build:check`。
+- 新增 `docs/dev-log/2026-05-19.md` 实施记录与 `docs/decisions/0008-ui-component-decomposition.md` 架构决策记录，覆盖本批审计修复、代理边界加固和 UI 组件分层。
+
+### 改进
+
+- Prompt Eval 在代理模式下使用有效代理地址，避免默认代理配置与其他请求路径不一致。
+- 对话气泡复制复用全局复制逻辑，增加 Clipboard API 不可用时的 fallback 和 toast 反馈。
+- 设置面板增加焦点陷阱、关闭按钮/标签页无障碍标注，并微调设置面板、复习分段控件和主题色层级。
+- 结果、设置、公告、向导和设置页内重型子面板改为按需加载，降低首屏 renderer bundle 负担。
+- Renderer CSP 移除宽泛 `https:` 连接权限，网络访问继续集中在主进程和代理服务边界内。
+- OCR worker 会优先使用 `resources/tessdata/` 中匹配的本地语言数据，方便离线打包。
+- 新增 `npm run bundle:check` / `npm run build:check`，在 CI 和发布构建中限制 renderer 初始包和 lazy chunk 体积。
+- 自动更新状态 IPC 增加 `messageKey` / `messageParams` 字段，渲染层按当前语言翻译，英文模式下"自动更新"卡片不再夹杂中文。
+- 主进程 `createProgressEmitter` 接收当前 `settings.language`，通过新增的 `src/main/progressMessages.ts` 字典（28 个 key 同时维护中英文）按用户语言渲染 `## 处理过程` / `## 讲解结果` 头部与每步进度文本；英文模式的结果面板进度日志、追问反馈和图片/OCR 状态全部本地化，渲染层 `## 失败原因` 拼装也通过 `progress.headerFailure` i18n 键完成。
+- `useExplainSession` 中"已停止当前识别"等 5 处用户可见 fallback 文案迁移到 i18n。
+- 答案渲染 `sanitizeKatexHtml` 改为 DOMParser 遍历，统一删除危险标签、`on*` 属性和 `javascript:` / `vbscript:` / `data:` 协议；正则路径保留作为 SSR fallback。
+- 代理服务跨 IPC 的 token 失效错误使用 `[E:proxy/token-invalid]` 哨兵标记（定义在 `src/shared/errors.ts`），渲染层据此判定并清除 Token，显示前剥离前缀；兼容旧中文消息字符串以平滑过渡。
+- `SettingsPanel.tsx`（999 → 505 行）抽离 `ApiConnectionSection`、`ProxyAdvancedSection`、`InputModeSection`、`AppearanceSection`、`UpdateBox`、`DiagnosticsBox`、`ShortcutSettingsBox`、`ToolsTab`；ToolsTab 内部继续 lazy 加载 Eval / Prompt 模板 / Provider 生成器 / 代理管理面板。
+- `HistoryPanel.tsx`（570 → 326 行）抽离 `HistoryStats`、`HistoryDashboardCards`、`HistoryFilters`、`HistoryBackupBar`、`HistoryItemCard`。
+- 学习库搜索索引同时包含中英文本地化标签（学科/状态/难度），中英文用户都能用自己语言里的关键词搜到记录。
+- `useApiSettings` 写入 `localStorage` 加 250ms debounce 并保留 `beforeunload` 兜底；`useToast` 用 `useRef` 管理自增 ID 并在 unmount 时清理定时器；`useStudyLibrary` 的元数据提取 Promise 增加 `isMounted` 守卫；`useCaptureFlow` 使用 callbacks ref 稳定返回的回调身份；`useTranslation` 返回的 `t` 函数加 `useCallback` memo。
+- `HistoryPanel` 时间和日期改用当前 locale，`DashboardPanel` 雷达图标签接入 i18n。
+- 历史记录卡片动画延迟加上限避免大列表卡顿；styles.css 多处硬编码颜色改用 CSS 变量；高对比度媒体查询补齐 select/input/toast/卡片覆盖。
+- `proxyTokenStore` 基于文件 mtime 缓存解密后的代理 Token，避免每次读盘解密。
+- 代理服务 `/models` 添加 `validateModelsPayload` 与其他 POST 路由对齐；提取 `server/proxy-helpers.mjs` 让边界 helper 在 Vitest 中可测试。
+- GitHub Actions 工作流将 `actions/checkout`、`actions/setup-node`、`actions/dependency-review-action`、`github/codeql-action/*`、`gitleaks/gitleaks-action` 全部 pin 到完整 commit SHA（注释保留 `# vN`）。
+- 主进程 `openaiClient.ts` 完成 provider adapter 统一抽离（架构决策见 `docs/decisions/0009-provider-adapter-unification.md`）：12 个 `explainWithResponses` / `explainTextWithChatCompletions` / `askFollowUpWithGeminiHistory` 等几乎相同形状的 wrapper 函数收敛为 4 个数据驱动的 `ProviderAdapter` 对象 + 单一 `callViaAdapter` 调用链；文件 1744 → 1557 行（-11%）。`ProviderAdapter` / `ApiConfig` / `selectAdapter` 已导出并由 `tests/openaiClientAdapter.test.ts` 的 10 个测试覆盖 dispatch + body shape。
+- 跨进程共享 provider body 构造：新增 `src/shared/providerBodies.mjs`（10 个中性 body 构造器：Responses image/text/followup、Chat image/text、Gemini image/text、Anthropic image/text，加上 `imageDataFromDataUrl`），主进程 adapter 与代理服务 `server/proxy-server.mjs` 的 `buildExplainBody` / `buildFollowUpBody` 都改为调用同一份构造器再分别套各自的 reasoning 包装。12 个 `providerBodies` 单元测试覆盖每种 body shape。
+- `openaiClient.ts` 把 8 个 response / stream-delta 提取器（`extractResponsesText` / `extractChatText` / `extractGeminiText` / `extractAnthropicText` 及对应的 stream delta 提取器）从内部函数提升为 `export`，新增 29 个单元测试覆盖正常和异常 payload，作为 adapter 重构和后续 provider 演进的回归保护。
+- `HistoryItemCard` 加 `React.memo` 包裹，配合 `HistoryPanel` 中 `formatDate` 改 `useCallback`，大列表中单条编辑或筛选改动不再触发所有兄弟卡片重渲染。
+- `HistoryPanel` 长列表新增视口懒挂载：新增 `LazyMount` 组件，前 12 条记录立即渲染，第 13 条起通过 `IntersectionObserver` 在接近视口（400px 余量）时切换为真实 `HistoryItemCard`，挂载后不再卸载以保留编辑态。`IntersectionObserver` 不可用时退化为立即挂载，避免占位卡死。4 个 `LazyMount` 单元测试覆盖 eager / 占位 / 不可用 / IO 触发挂载四条路径。
+- 测试基建引入 `happy-dom@^15` 作为 devDep + `tests/setup.ts` 标记 React `act` 环境，`vitest.config.ts` 支持 `.test.tsx`；测试用 `react-dom/client` + `act()` 直接渲染，不引入 `@testing-library/react`。组件 / Hook 测试共 ~115 个；`useApiSettings` / `useExplainSession` / `useStudyLibrary` / `useDiagnostics` / `useGuides` / `useConfirmDialog` / `useToast` / `useCaptureFlow` 八个 hook 全部覆盖单测，主进程 `openaiClient` 提取器 + adapter + 共享 `providerBodies` 共 51 个测试。
+
+### 维护
+
+- 文档体系本土化与瘦身：删除冗余的 `docs/codex-handoff.md`（内容并入 `docs/START_HERE.md`）和 `docs/proxy-config.example.env`（与 `.env.example` 重复）；把仍以英文为主的 `SECURITY.md`、`SUPPORT.md`、`docs/testing.md`、`docs/i18n.md`、`docs/troubleshooting.md`、`docs/announcements.md`、`docs/provider-config.md`、`docs/proxy.md`、`docs/release.md`、`docs/release-checklist.md`、`docs/decisions/0001`-`0004` / `0006` / `0007` 标题与正文统一为中文，`CLAUDE.md`、`CODE_OF_CONDUCT.md` 也补齐中文版本。`scripts/check-docs.mjs`、`docs/architecture.md`、`docs/documentation-policy.md`、`docs/release-checklist.md`、`PROJECT_CONTEXT.md`、`README.md`、`CLAUDE.md` 同步移除对已删除文档的引用。
+- 项目根目录瘦身：把 `open-dev-tabs.bat` 从仓库根目录迁到 `scripts/`，并删除根目录下 5 MB+ 的 `chi_sim.traineddata` / `eng.traineddata`（已经被 `.gitignore` 忽略且与 `resources/tessdata/` 中的 OCR 资源重复）。`package.json` 中 `dev:tabs` 直接调用 `scripts/open-dev-tabs.ps1`，无需路径调整。
+
+### 修复
+
+- 移除设置向导自动弹出的重复判断，统一由 App 层按产品向导优先级控制。
+- i18n 参数插值现在会替换同一占位符的所有出现位置。
+- `readLocalStorageValue` 不再把 `null`（key 不存在）误转为空字符串，避免调用方无法区分"未设置"和"设置为空"。
+- `HistoryPanel` 草稿编辑修复 debounce timer 和 blur 双提交问题，blur 时取消正在运行的 debounce 计时。
+- `App.tsx` 代理健康检查 effect 不再以整个 `apiSettings` 对象作为依赖（每次渲染都重新执行）。
+- `useApiSettings` 中 6 处 fallback 错误消息迁移到 i18n。
 
 ## v1.4.0 - 2026-05-17
 

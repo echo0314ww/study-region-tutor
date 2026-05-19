@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
 import type { StudyDashboardStats } from '../studyLibrary';
-import { studyDashboardStats, STUDY_SUBJECT_LABELS } from '../studyLibrary';
+import { localizedSubjectLabel, studyDashboardStats } from '../studyLibrary';
 import type { StudyItem } from '../uiTypes';
 import { useTranslation } from '../i18n';
+import type { MessageKey } from '../i18n';
 
 export interface DashboardPanelProps {
   studyItems: StudyItem[];
@@ -87,7 +88,7 @@ function SubjectRadar({ stats }: { stats: StudyDashboardStats }): JSX.Element | 
               fontSize="10"
               fill="var(--color-text-muted)"
             >
-              {STUDY_SUBJECT_LABELS[subjects[i].subject]}
+              {localizedSubjectLabel(subjects[i].subject, (key) => t(key as MessageKey))}
             </text>
           </g>
         ))}

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RegionBounds } from '../../../shared/types';
 import { clampRegion } from '../uiUtils';
 
@@ -21,12 +21,17 @@ export interface UseCaptureFlowCallbacks {
 export function useCaptureFlow(callbacks: UseCaptureFlowCallbacks): UseCaptureFlowReturn {
   const [isDragCaptureActive, setIsDragCaptureActive] = useState(false);
   const [pendingCaptureRegion, setPendingCaptureRegion] = useState<RegionBounds | null>(null);
+  const callbacksRef = useRef(callbacks);
+
+  useEffect(() => {
+    callbacksRef.current = callbacks;
+  }, [callbacks]);
 
   const startDragCapture = useCallback((): void => {
     setPendingCaptureRegion(null);
     setIsDragCaptureActive(true);
-    callbacks.onStartCapture();
-  }, [callbacks]);
+    callbacksRef.current.onStartCapture();
+  }, []);
 
   const cancelDragCapture = useCallback((): void => {
     setIsDragCaptureActive(false);
@@ -46,14 +51,13 @@ export function useCaptureFlow(callbacks: UseCaptureFlowCallbacks): UseCaptureFl
   }, []);
 
   const confirmPendingCapture = useCallback((): void => {
-    if (!pendingCaptureRegion) {
-      return;
-    }
-
-    const confirmedRegion = pendingCaptureRegion;
-    setPendingCaptureRegion(null);
-    callbacks.onConfirmCapture(confirmedRegion);
-  }, [callbacks, pendingCaptureRegion]);
+    setPendingCaptureRegion((current) => {
+      if (current) {
+        callbacksRef.current.onConfirmCapture(current);
+      }
+      return null;
+    });
+  }, []);
 
   const cancelPendingCapture = useCallback((): void => {
     setPendingCaptureRegion(null);

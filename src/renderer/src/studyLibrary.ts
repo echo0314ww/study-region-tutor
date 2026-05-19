@@ -4,6 +4,9 @@ import {
   STUDY_LIBRARY_LIMIT,
   STUDY_LIBRARY_STORAGE_KEY
 } from './constants';
+import { readLocalStorageValue, writeLocalStorageValue } from './uiUtils';
+import { translateMessage } from './i18n';
+import type { MessageKey } from './i18n';
 import type {
   StudyDifficulty,
   StudyItem,
@@ -14,6 +17,10 @@ import type {
   UiConversationTurn
 } from './uiTypes';
 
+// zh-CN labels mirror the i18n catalog and are used as a search index source
+// so users can search by the localized term in either locale (see
+// `searchableText` below). They are not displayed to the user directly —
+// renderer components go through `t('subject.math')` etc.
 export const STUDY_SUBJECT_LABELS: Record<StudySubject, string> = {
   general: '通用',
   math: '数学',
@@ -34,41 +41,47 @@ export const STUDY_DIFFICULTY_LABELS: Record<StudyDifficulty, string> = {
   hard: '困难'
 };
 
-export const STUDY_REVIEW_GRADE_LABELS: Record<StudyReviewGrade, string> = {
-  again: '答错了',
-  hard: '有点忘',
-  good: '答对了',
-  easy: '很熟练'
+const SUBJECT_I18N_KEYS: Record<StudySubject, MessageKey> = {
+  general: 'subject.general',
+  math: 'subject.math',
+  english: 'subject.english',
+  physics: 'subject.physics',
+  programming: 'subject.programming'
+};
+
+const STATUS_I18N_KEYS: Record<StudyItemStatus, MessageKey> = {
+  new: 'status.new',
+  reviewing: 'status.reviewing',
+  mastered: 'status.mastered'
+};
+
+const DIFFICULTY_I18N_KEYS: Record<StudyDifficulty, MessageKey> = {
+  easy: 'difficulty.easy',
+  normal: 'difficulty.normal',
+  hard: 'difficulty.hard'
+};
+
+const REVIEW_GRADE_I18N_KEYS: Record<StudyReviewGrade, MessageKey> = {
+  again: 'studyItem.reviewWrong',
+  hard: 'studyItem.reviewHard',
+  good: 'studyItem.reviewGood',
+  easy: 'studyItem.reviewEasy'
 };
 
 export function localizedSubjectLabel(subject: StudySubject, t: (key: string) => string): string {
-  const keys: Record<StudySubject, string> = {
-    general: 'subject.general', math: 'subject.math', english: 'subject.english',
-    physics: 'subject.physics', programming: 'subject.programming'
-  };
-  return t(keys[subject]);
+  return t(SUBJECT_I18N_KEYS[subject]);
 }
 
 export function localizedStatusLabel(status: StudyItemStatus, t: (key: string) => string): string {
-  const keys: Record<StudyItemStatus, string> = {
-    new: 'status.new', reviewing: 'status.reviewing', mastered: 'status.mastered'
-  };
-  return t(keys[status]);
+  return t(STATUS_I18N_KEYS[status]);
 }
 
 export function localizedDifficultyLabel(difficulty: StudyDifficulty, t: (key: string) => string): string {
-  const keys: Record<StudyDifficulty, string> = {
-    easy: 'difficulty.easy', normal: 'difficulty.normal', hard: 'difficulty.hard'
-  };
-  return t(keys[difficulty]);
+  return t(DIFFICULTY_I18N_KEYS[difficulty]);
 }
 
 export function localizedReviewGradeLabel(grade: StudyReviewGrade, t: (key: string) => string): string {
-  const keys: Record<StudyReviewGrade, string> = {
-    again: 'studyItem.reviewWrong', hard: 'studyItem.reviewHard',
-    good: 'studyItem.reviewGood', easy: 'studyItem.reviewEasy'
-  };
-  return t(keys[grade]);
+  return t(REVIEW_GRADE_I18N_KEYS[grade]);
 }
 
 export const STUDY_SUBJECTS = Object.keys(STUDY_SUBJECT_LABELS) as StudySubject[];
@@ -79,9 +92,16 @@ export interface StudyItemFilter {
   query: string;
   subject: StudySubject | 'all';
   status: StudyItemStatus | 'all';
+  difficulty?: StudyDifficulty | 'all';
   favoritesOnly: boolean;
   dueOnly?: boolean;
   mistakesOnly?: boolean;
+  /**
+   * Inclusive ISO date strings for `updatedAt`. Either bound may be omitted.
+   * Comparison is by the calendar day, not the timestamp's hour/minute.
+   */
+  updatedFrom?: string;
+  updatedTo?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -183,7 +203,7 @@ function sanitizeMetadata(raw: unknown): StudyItem['metadata'] {
 export function deriveStudyTitle(turns: UiConversationTurn[]): string {
   const firstUser = turns.find((turn) => turn.role === 'user' && turn.content.trim());
   const firstAssistant = turns.find((turn) => turn.role === 'assistant' && turn.content.trim());
-  const source = (firstUser || firstAssistant)?.content.replace(/\s+/g, ' ').trim() || '未命名题目';
+  const source = (firstUser || firstAssistant)?.content.replace(/\s+/g, ' ').trim() || translateMessage('zh-CN', 'history.untitled');
 
   return source.length > 42 ? `${source.slice(0, 42)}...` : source;
 }
@@ -267,7 +287,7 @@ function sanitizeStudyItem(raw: unknown): StudyItem | undefined {
 }
 
 function loadItemsFromKey(key: string): { exists: boolean; items: StudyItem[] } {
-  const raw = localStorage.getItem(key);
+  const raw = readLocalStorageValue(key);
 
   if (!raw) {
     return { exists: false, items: [] };
@@ -306,11 +326,11 @@ export function loadStudyItems(): StudyItem[] {
 }
 
 export function saveStudyItems(items: StudyItem[]): void {
-  try {
-    localStorage.setItem(STUDY_LIBRARY_STORAGE_KEY, JSON.stringify(items.slice(0, STUDY_LIBRARY_LIMIT)));
-  } catch (error) {
-    console.warn(`Unable to persist study library: ${error instanceof Error ? error.message : String(error)}`);
-  }
+  writeLocalStorageValue(
+    STUDY_LIBRARY_STORAGE_KEY,
+    JSON.stringify(items.slice(0, STUDY_LIBRARY_LIMIT)),
+    'study library'
+  );
 }
 
 export function upsertStudyItem(
@@ -404,6 +424,25 @@ function nextIntervalDays(item: StudyItem, grade: StudyReviewGrade): number {
   return successfulReviews >= 3 ? 30 : successfulReviews === 2 ? 14 : 7;
 }
 
+/**
+ * Public wrapper so the FollowUpBar can preview the next-interval before the
+ * user commits to a review grade. Pass `null` for the "no current item yet"
+ * case (use a synthetic baseline so the user still sees a sensible hint).
+ */
+export function previewNextIntervalDays(
+  item: StudyItem | null,
+  grade: StudyReviewGrade
+): number {
+  if (item) {
+    return nextIntervalDays(item, grade);
+  }
+
+  // Fresh question baseline: pretend correctCount is 0 so the helper returns
+  // the first-review interval for each grade.
+  const synthetic = { correctCount: 0, wrongCount: 0, reviewCount: 0 } as StudyItem;
+  return nextIntervalDays(synthetic, grade);
+}
+
 export function scheduleNextReview(item: StudyItem, grade: StudyReviewGrade, reviewedAt = new Date()): StudyItemPatch {
   const reviewedAtIso = reviewedAt.toISOString();
   const correctIncrement = grade === 'good' || grade === 'easy' ? 1 : 0;
@@ -460,14 +499,16 @@ export function getDueStudyItems(items: StudyItem[], now = new Date()): StudyIte
   return items.filter((item) => isStudyItemDue(item, now));
 }
 
-export function studyLibraryStats(items: StudyItem[], now = new Date()): {
+export interface StudyLibraryStats {
   total: number;
   due: number;
   newCount: number;
   reviewing: number;
   mastered: number;
   mistakes: number;
-} {
+}
+
+export function studyLibraryStats(items: StudyItem[], now = new Date()): StudyLibraryStats {
   return {
     total: items.length,
     due: getDueStudyItems(items, now).length,
@@ -550,6 +591,11 @@ function searchableText(item: StudyItem): string {
   const cached = searchTextCache.get(item);
   if (cached !== undefined) return cached;
 
+  // Index both zh and en localized labels so users get matches regardless of
+  // which locale they're currently viewing in. `translateMessage` falls back
+  // to zh when the key is missing in the requested locale.
+  const enT = (key: MessageKey): string => translateMessage('en', key);
+
   const text = [
     item.title,
     item.model,
@@ -557,6 +603,9 @@ function searchableText(item: StudyItem): string {
     STUDY_SUBJECT_LABELS[item.subject],
     STUDY_STATUS_LABELS[item.status],
     STUDY_DIFFICULTY_LABELS[item.difficulty],
+    enT(SUBJECT_I18N_KEYS[item.subject]),
+    enT(STATUS_I18N_KEYS[item.status]),
+    enT(DIFFICULTY_I18N_KEYS[item.difficulty]),
     item.mistakeReason,
     item.metadata?.topic,
     item.metadata?.questionType,
@@ -575,6 +624,10 @@ function searchableText(item: StudyItem): string {
 
 export function filterStudyItems(items: StudyItem[], filter: StudyItemFilter): StudyItem[] {
   const query = filter.query.trim().toLowerCase();
+  const fromDay = filter.updatedFrom ? Date.parse(filter.updatedFrom) : NaN;
+  const toDay = filter.updatedTo ? Date.parse(filter.updatedTo) : NaN;
+  // For an inclusive upper bound on a YYYY-MM-DD input, push to end-of-day.
+  const toDayEnd = Number.isNaN(toDay) ? NaN : toDay + (24 * 60 * 60 * 1000 - 1);
 
   return items.filter((item) => {
     if (filter.favoritesOnly && !item.favorite) {
@@ -595,6 +648,23 @@ export function filterStudyItems(items: StudyItem[], filter: StudyItemFilter): S
 
     if (filter.status !== 'all' && item.status !== filter.status) {
       return false;
+    }
+
+    if (filter.difficulty && filter.difficulty !== 'all' && item.difficulty !== filter.difficulty) {
+      return false;
+    }
+
+    if (!Number.isNaN(fromDay) || !Number.isNaN(toDayEnd)) {
+      const updatedAt = Date.parse(item.updatedAt);
+      if (Number.isNaN(updatedAt)) {
+        return false;
+      }
+      if (!Number.isNaN(fromDay) && updatedAt < fromDay) {
+        return false;
+      }
+      if (!Number.isNaN(toDayEnd) && updatedAt > toDayEnd) {
+        return false;
+      }
     }
 
     return !query || searchableText(item).includes(query);

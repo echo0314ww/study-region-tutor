@@ -1,8 +1,10 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 const ENV_FILES = ['.env.local', '.env'];
 const USER_CONFIG_DIR_NAME = 'study-region-tutor';
+const MAX_ENV_FILE_BYTES = 256 * 1024; // 256 KB upper bound for sanity
+const MAX_ENV_LINE_LENGTH = 16 * 1024; // 16 KB per line, longer entries are skipped
 
 function parseEnvValue(raw: string): string {
   const value = raw.trim();
@@ -22,9 +24,26 @@ function loadEnvFile(path: string): void {
     return;
   }
 
+  let stats;
+  try {
+    stats = statSync(path);
+  } catch {
+    return;
+  }
+
+  if (stats.size > MAX_ENV_FILE_BYTES) {
+    console.warn(`[env] Skipping ${path} because its size (${stats.size}) exceeds ${MAX_ENV_FILE_BYTES} bytes.`);
+    return;
+  }
+
   const content = readFileSync(path, 'utf8');
 
   for (const line of content.split(/\r?\n/)) {
+    if (line.length > MAX_ENV_LINE_LENGTH) {
+      console.warn(`[env] Skipping a line in ${path} longer than ${MAX_ENV_LINE_LENGTH} characters.`);
+      continue;
+    }
+
     const trimmed = line.trim();
 
     if (!trimmed || trimmed.startsWith('#')) {

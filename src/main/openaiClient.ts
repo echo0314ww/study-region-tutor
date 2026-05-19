@@ -16,6 +16,7 @@ import {
   extractApiErrorMessage,
   modelsEndpointCandidatesForBaseUrl
 } from '../shared/apiProtocol.mjs';
+import { isUntrustedHost } from '../shared/validators';
 import { isOperationCanceled, throwIfAborted } from './cancel';
 import {
   buildFollowUpQuestionPrompt,
@@ -32,6 +33,19 @@ import {
   buildLimitedFollowUpHistoryPrompt
 } from './apiShared';
 import type { FollowUpContext } from './apiShared';
+// Shared body-shape constructors live in a plain .mjs module consumed both by
+// this TypeScript file (via the sibling .d.mts) and by `server/proxy-server.mjs`.
+import {
+  buildAnthropicImageBody,
+  buildAnthropicTextBody,
+  buildChatImageBody,
+  buildChatTextBody,
+  buildGeminiImageBody,
+  buildGeminiTextBody,
+  buildResponsesFollowUpBody,
+  buildResponsesImageBody,
+  buildResponsesTextBody
+} from '../shared/providerBodies.mjs';
 
 export type { FollowUpContext } from './apiShared';
 
@@ -44,7 +58,7 @@ export interface ModelAnswer {
 
 type AnswerDeltaHandler = (text: string) => void;
 
-interface ApiConfig {
+export interface ApiConfig {
   apiKey: string;
   baseUrl: string;
   model: string;
@@ -90,6 +104,22 @@ function requireThirdPartyBaseUrl(baseUrl: string): void {
     url = new URL(baseUrl);
   } catch {
     throw new Error('第三方 API Base URL 格式不正确，请填写类似 https://api.example.com/v1 的地址。');
+  }
+
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error('第三方 API Base URL 必须使用 http 或 https 协议。');
+  }
+
+  if (url.username || url.password) {
+    throw new Error('第三方 API Base URL 不应包含用户名/密码字段。');
+  }
+
+  // SSRF protection: refuse private/loopback/link-local hosts so a malicious or
+  // mistyped baseUrl cannot trick the main process into hitting metadata
+  // services or LAN endpoints with a Bearer header. Loopback is allowed in dev
+  // so local model gateways (Ollama, LM Studio, etc.) can still be tested.
+  if (isUntrustedHost(url.hostname, { allowLoopback: process.env.NODE_ENV !== 'production' })) {
+    throw new Error('第三方 API Base URL 指向了私网 / 回环 / 链路本地地址，已拒绝，避免 SSRF 风险。');
   }
 
   if (url.hostname === 'api.openai.com' || url.hostname.endsWith('.openai.com')) {
@@ -803,7 +833,7 @@ function normalizeRecognizedText(text: string): string {
     .trim();
 }
 
-function extractResponsesText(data: unknown): string {
+export function extractResponsesText(data: unknown): string {
   if (isRecord(data) && typeof data.output_text === 'string') {
     return data.output_text;
   }
@@ -836,7 +866,7 @@ function extractResponsesAnswer(data: unknown): ModelAnswer {
   };
 }
 
-function extractChatText(data: unknown): string {
+export function extractChatText(data: unknown): string {
   if (!isRecord(data) || !Array.isArray(data.choices)) {
     return '';
   }
@@ -885,7 +915,7 @@ function textFromContentParts(content: unknown): string {
     .join('\n');
 }
 
-function extractResponsesStreamDelta(data: unknown): string {
+export function extractResponsesStreamDelta(data: unknown): string {
   if (!isRecord(data)) {
     return '';
   }
@@ -901,7 +931,7 @@ function extractResponsesStreamDelta(data: unknown): string {
   return extractChatStreamDelta(data);
 }
 
-function extractChatStreamDelta(data: unknown): string {
+export function extractChatStreamDelta(data: unknown): string {
   if (!isRecord(data) || !Array.isArray(data.choices)) {
     return '';
   }
@@ -915,7 +945,7 @@ function extractChatStreamDelta(data: unknown): string {
   return textFromContentParts(firstChoice.delta.content);
 }
 
-function extractGeminiText(data: unknown): string {
+export function extractGeminiText(data: unknown): string {
   if (!isRecord(data) || !Array.isArray(data.candidates)) {
     return '';
   }
@@ -943,11 +973,11 @@ function extractGeminiAnswer(data: unknown): ModelAnswer {
   };
 }
 
-function extractGeminiStreamDelta(data: unknown): string {
+export function extractGeminiStreamDelta(data: unknown): string {
   return extractGeminiText(data);
 }
 
-function extractAnthropicText(data: unknown): string {
+export function extractAnthropicText(data: unknown): string {
   if (!isRecord(data) || !Array.isArray(data.content)) {
     return '';
   }
@@ -965,7 +995,7 @@ function extractAnthropicAnswer(data: unknown): ModelAnswer {
   };
 }
 
-function extractAnthropicStreamDelta(data: unknown): string {
+export function extractAnthropicStreamDelta(data: unknown): string {
   if (!isRecord(data)) {
     return '';
   }
@@ -977,313 +1007,220 @@ function extractAnthropicStreamDelta(data: unknown): string {
   return '';
 }
 
-function imageDataFromDataUrl(dataUrl: string): { mimeType: string; data: string } {
-  const match = /^data:([^;,]+)(?:;[^,]*)*;base64,(.*)$/s.exec(dataUrl);
+// ----- Provider adapter abstraction -----
+//
+// Each third-party API has its own request body shape, reasoning/thinking
+// wrapper, and response envelope. Before this abstraction the codebase had
+// four near-identical functions per call type (explain image, explain text,
+// follow-up history) repeating the same control flow. Adapters keep all
+// provider-specific shape in one place and the explain/explainText/askFollowUp
+// orchestrators stay short and shared.
 
-  if (!match) {
-    throw new Error('截图数据格式不正确，无法发送给当前 API 服务商。');
-  }
-
-  return {
-    mimeType: match[1],
-    data: match[2]
-  };
+export interface ProviderAdapter {
+  kind: 'responses' | 'chat' | 'gemini' | 'anthropic';
+  buildImageBody: (dataUrl: string, settings: TutorSettings, config: ApiConfig) => Record<string, unknown>;
+  buildTextBody: (text: string, settings: TutorSettings, config: ApiConfig) => Record<string, unknown>;
+  buildFollowUpBody: (
+    question: string,
+    context: FollowUpContext,
+    settings: TutorSettings,
+    config: ApiConfig
+  ) => Record<string, unknown>;
+  extractAnswer: (data: unknown) => ModelAnswer;
+  extractStreamDelta: (data: unknown) => string;
 }
 
-async function explainWithResponses(
+const responsesAdapter: ProviderAdapter = {
+  kind: 'responses',
+  buildImageBody(dataUrl, settings, config) {
+    return withReasoning(
+      buildResponsesImageBody({
+        model: config.model,
+        instructions: buildTutorInstructions(settings),
+        userPrompt: buildTutorUserPrompt(settings),
+        imageDataUrl: dataUrl
+      }),
+      config
+    );
+  },
+  buildTextBody(text, settings, config) {
+    return withReasoning(
+      buildResponsesTextBody({
+        model: config.model,
+        instructions: buildTutorInstructions(settings),
+        input: buildTutorTextPrompt(text, settings)
+      }),
+      config
+    );
+  },
+  buildFollowUpBody(question, context, settings, config) {
+    return withReasoning(
+      buildResponsesFollowUpBody({
+        model: config.model,
+        instructions: buildTutorInstructions(settings),
+        input: buildLimitedFollowUpHistoryPrompt(context, question, settings)
+      }),
+      config
+    );
+  },
+  extractAnswer: extractResponsesAnswer,
+  extractStreamDelta: extractResponsesStreamDelta
+};
+
+const chatAdapter: ProviderAdapter = {
+  kind: 'chat',
+  buildImageBody(dataUrl, settings, config) {
+    return withChatReasoning(
+      buildChatImageBody({
+        model: config.model,
+        instructions: buildTutorInstructions(settings),
+        userPrompt: buildTutorUserPrompt(settings),
+        imageDataUrl: dataUrl
+      }),
+      config
+    );
+  },
+  buildTextBody(text, settings, config) {
+    return withChatReasoning(
+      buildChatTextBody({
+        model: config.model,
+        instructions: buildTutorInstructions(settings),
+        userContent: buildTutorTextPrompt(text, settings)
+      }),
+      config
+    );
+  },
+  buildFollowUpBody(question, context, settings, config) {
+    return withChatReasoning(
+      buildChatTextBody({
+        model: config.model,
+        instructions: buildTutorInstructions(settings),
+        userContent: buildLimitedFollowUpHistoryPrompt(context, question, settings)
+      }),
+      config
+    );
+  },
+  extractAnswer: extractChatAnswer,
+  extractStreamDelta: extractChatStreamDelta
+};
+
+const geminiAdapter: ProviderAdapter = {
+  kind: 'gemini',
+  buildImageBody(dataUrl, settings, config) {
+    return withGeminiThinking(
+      buildGeminiImageBody({
+        instructions: buildTutorInstructions(settings),
+        userPrompt: buildTutorUserPrompt(settings),
+        imageDataUrl: dataUrl
+      }),
+      config
+    );
+  },
+  buildTextBody(text, settings, config) {
+    return withGeminiThinking(
+      buildGeminiTextBody({
+        instructions: buildTutorInstructions(settings),
+        userText: buildTutorTextPrompt(text, settings)
+      }),
+      config
+    );
+  },
+  buildFollowUpBody(question, context, settings, config) {
+    return withGeminiThinking(
+      buildGeminiTextBody({
+        instructions: buildTutorInstructions(settings),
+        userText: buildLimitedFollowUpHistoryPrompt(context, question, settings)
+      }),
+      config
+    );
+  },
+  extractAnswer: extractGeminiAnswer,
+  extractStreamDelta: extractGeminiStreamDelta
+};
+
+const anthropicAdapter: ProviderAdapter = {
+  kind: 'anthropic',
+  buildImageBody(dataUrl, settings, config) {
+    return withAnthropicThinking(
+      buildAnthropicImageBody({
+        model: config.model,
+        instructions: buildTutorInstructions(settings),
+        userPrompt: buildTutorUserPrompt(settings),
+        imageDataUrl: dataUrl
+      }),
+      config
+    );
+  },
+  buildTextBody(text, settings, config) {
+    return withAnthropicThinking(
+      buildAnthropicTextBody({
+        model: config.model,
+        instructions: buildTutorInstructions(settings),
+        userText: buildTutorTextPrompt(text, settings)
+      }),
+      config
+    );
+  },
+  buildFollowUpBody(question, context, settings, config) {
+    return withAnthropicThinking(
+      buildAnthropicTextBody({
+        model: config.model,
+        instructions: buildTutorInstructions(settings),
+        userText: buildLimitedFollowUpHistoryPrompt(context, question, settings)
+      }),
+      config
+    );
+  },
+  extractAnswer: extractAnthropicAnswer,
+  extractStreamDelta: extractAnthropicStreamDelta
+};
+
+export function selectAdapter(config: ApiConfig): ProviderAdapter {
+  if (config.apiProviderType === 'gemini') return geminiAdapter;
+  if (config.apiProviderType === 'anthropic') return anthropicAdapter;
+  if (config.apiMode === 'responses') return responsesAdapter;
+  return chatAdapter;
+}
+
+async function callViaAdapter(
+  adapter: ProviderAdapter,
+  body: Record<string, unknown>,
+  config: ApiConfig,
+  signal?: AbortSignal,
+  onDelta?: AnswerDeltaHandler
+): Promise<ModelAnswer> {
+  if (onDelta) {
+    return postJsonStream(
+      config,
+      body,
+      { extractAnswer: adapter.extractAnswer, extractDelta: adapter.extractStreamDelta },
+      signal,
+      onDelta
+    );
+  }
+  return adapter.extractAnswer(await postJson(config, body, signal));
+}
+
+async function explainImageViaAdapter(
   dataUrl: string,
   settings: TutorSettings,
   config: ApiConfig,
   signal?: AbortSignal,
   onDelta?: AnswerDeltaHandler
 ): Promise<ModelAnswer> {
-  // Some third-party providers implement OpenAI-compatible Responses API.
-  const body = withReasoning(
-    {
-      model: config.model,
-      instructions: buildTutorInstructions(settings),
-      input: [
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'input_text',
-              text: buildTutorUserPrompt(settings)
-            },
-            {
-              type: 'input_image',
-              image_url: dataUrl,
-              detail: 'auto'
-            }
-          ]
-        }
-      ]
-    },
-    config
-  );
-
-  if (onDelta) {
-    return postJsonStream(config, body, {
-      extractAnswer: extractResponsesAnswer,
-      extractDelta: extractResponsesStreamDelta
-    }, signal, onDelta);
-  }
-
-  const response = await postJson(config, body, signal);
-
-  return extractResponsesAnswer(response);
+  const adapter = selectAdapter(config);
+  return callViaAdapter(adapter, adapter.buildImageBody(dataUrl, settings, config), config, signal, onDelta);
 }
 
-async function explainWithChatCompletions(
-  dataUrl: string,
-  settings: TutorSettings,
-  config: ApiConfig,
-  signal?: AbortSignal,
-  onDelta?: AnswerDeltaHandler
-): Promise<ModelAnswer> {
-  // Most third-party “OpenAI-compatible” providers support this vision message shape.
-  const body = withChatReasoning(
-    {
-      model: config.model,
-      messages: [
-      {
-        role: 'system',
-        content: buildTutorInstructions(settings)
-      },
-      {
-        role: 'user',
-        content: [
-          {
-            type: 'text',
-            text: buildTutorUserPrompt(settings)
-          },
-          {
-            type: 'image_url',
-            image_url: {
-              url: dataUrl
-            }
-          }
-        ]
-      }
-      ]
-    },
-    config
-  );
-
-  if (onDelta) {
-    return postJsonStream(config, body, {
-      extractAnswer: extractChatAnswer,
-      extractDelta: extractChatStreamDelta
-    }, signal, onDelta);
-  }
-
-  const response = await postJson(config, body, signal);
-
-  return extractChatAnswer(response);
-}
-
-async function explainWithGemini(
-  dataUrl: string,
-  settings: TutorSettings,
-  config: ApiConfig,
-  signal?: AbortSignal,
-  onDelta?: AnswerDeltaHandler
-): Promise<ModelAnswer> {
-  const image = imageDataFromDataUrl(dataUrl);
-  const body = withGeminiThinking(
-    {
-      system_instruction: {
-        parts: [{ text: buildTutorInstructions(settings) }]
-      },
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            { text: buildTutorUserPrompt(settings) },
-            {
-              inline_data: {
-                mime_type: image.mimeType,
-                data: image.data
-              }
-            }
-          ]
-        }
-      ]
-    },
-    config
-  );
-
-  if (onDelta) {
-    return postJsonStream(config, body, {
-      extractAnswer: extractGeminiAnswer,
-      extractDelta: extractGeminiStreamDelta
-    }, signal, onDelta);
-  }
-
-  return extractGeminiAnswer(await postJson(config, body, signal));
-}
-
-async function explainWithAnthropic(
-  dataUrl: string,
-  settings: TutorSettings,
-  config: ApiConfig,
-  signal?: AbortSignal,
-  onDelta?: AnswerDeltaHandler
-): Promise<ModelAnswer> {
-  const image = imageDataFromDataUrl(dataUrl);
-  const body = withAnthropicThinking({
-    model: config.model,
-    system: buildTutorInstructions(settings),
-    messages: [
-      {
-        role: 'user',
-        content: [
-          { type: 'text', text: buildTutorUserPrompt(settings) },
-          {
-            type: 'image',
-            source: {
-              type: 'base64',
-              media_type: image.mimeType,
-              data: image.data
-            }
-          }
-        ]
-      }
-    ]
-  }, config);
-
-  if (onDelta) {
-    return postJsonStream(config, body, {
-      extractAnswer: extractAnthropicAnswer,
-      extractDelta: extractAnthropicStreamDelta
-    }, signal, onDelta);
-  }
-
-  return extractAnthropicAnswer(await postJson(config, body, signal));
-}
-
-async function explainTextWithResponses(
+async function explainTextViaAdapter(
   recognizedText: string,
   settings: TutorSettings,
   config: ApiConfig,
   signal?: AbortSignal,
   onDelta?: AnswerDeltaHandler
 ): Promise<ModelAnswer> {
-  const body = withReasoning(
-    {
-      model: config.model,
-      instructions: buildTutorInstructions(settings),
-      input: buildTutorTextPrompt(recognizedText, settings)
-    },
-    config
-  );
-
-  if (onDelta) {
-    return postJsonStream(config, body, {
-      extractAnswer: extractResponsesAnswer,
-      extractDelta: extractResponsesStreamDelta
-    }, signal, onDelta);
-  }
-
-  const response = await postJson(config, body, signal);
-
-  return extractResponsesAnswer(response);
-}
-
-async function explainTextWithChatCompletions(
-  recognizedText: string,
-  settings: TutorSettings,
-  config: ApiConfig,
-  signal?: AbortSignal,
-  onDelta?: AnswerDeltaHandler
-): Promise<ModelAnswer> {
-  const body = withChatReasoning(
-    {
-      model: config.model,
-      messages: [
-      {
-        role: 'system',
-        content: buildTutorInstructions(settings)
-      },
-      {
-        role: 'user',
-        content: buildTutorTextPrompt(recognizedText, settings)
-      }
-      ]
-    },
-    config
-  );
-
-  if (onDelta) {
-    return postJsonStream(config, body, {
-      extractAnswer: extractChatAnswer,
-      extractDelta: extractChatStreamDelta
-    }, signal, onDelta);
-  }
-
-  const response = await postJson(config, body, signal);
-
-  return extractChatAnswer(response);
-}
-
-async function explainTextWithGemini(
-  recognizedText: string,
-  settings: TutorSettings,
-  config: ApiConfig,
-  signal?: AbortSignal,
-  onDelta?: AnswerDeltaHandler
-): Promise<ModelAnswer> {
-  const body = withGeminiThinking(
-    {
-      system_instruction: {
-        parts: [{ text: buildTutorInstructions(settings) }]
-      },
-      contents: [
-        {
-          role: 'user',
-          parts: [{ text: buildTutorTextPrompt(recognizedText, settings) }]
-        }
-      ]
-    },
-    config
-  );
-
-  if (onDelta) {
-    return postJsonStream(config, body, {
-      extractAnswer: extractGeminiAnswer,
-      extractDelta: extractGeminiStreamDelta
-    }, signal, onDelta);
-  }
-
-  return extractGeminiAnswer(await postJson(config, body, signal));
-}
-
-async function explainTextWithAnthropic(
-  recognizedText: string,
-  settings: TutorSettings,
-  config: ApiConfig,
-  signal?: AbortSignal,
-  onDelta?: AnswerDeltaHandler
-): Promise<ModelAnswer> {
-  const body = withAnthropicThinking({
-    model: config.model,
-    system: buildTutorInstructions(settings),
-    messages: [
-      {
-        role: 'user',
-        content: [{ type: 'text', text: buildTutorTextPrompt(recognizedText, settings) }]
-      }
-    ]
-  }, config);
-
-  if (onDelta) {
-    return postJsonStream(config, body, {
-      extractAnswer: extractAnthropicAnswer,
-      extractDelta: extractAnthropicStreamDelta
-    }, signal, onDelta);
-  }
-
-  return extractAnthropicAnswer(await postJson(config, body, signal));
+  const adapter = selectAdapter(config);
+  return callViaAdapter(adapter, adapter.buildTextBody(recognizedText, settings, config), config, signal, onDelta);
 }
 
 export async function generateTextCompletion(
@@ -1398,153 +1335,12 @@ async function askFollowUpWithPreviousResponse(
     },
     config
   );
-  const answer = onDelta
-    ? await postJsonStream(config, body, {
-        extractAnswer: extractResponsesAnswer,
-        extractDelta: extractResponsesStreamDelta
-      }, signal, onDelta)
-    : extractResponsesAnswer(await postJson(config, body, signal));
+  const answer = await callViaAdapter(responsesAdapter, body, config, signal, onDelta);
 
   return {
     ...answer,
     usedPreviousResponse: true,
     usedLocalHistory: false
-  };
-}
-
-async function askFollowUpWithResponsesHistory(
-  question: string,
-  context: FollowUpContext,
-  settings: TutorSettings,
-  config: ApiConfig,
-  signal?: AbortSignal,
-  onDelta?: AnswerDeltaHandler
-): Promise<ModelAnswer> {
-  const body = withReasoning(
-    {
-      model: config.model,
-      instructions: buildTutorInstructions(settings),
-      input: buildLimitedFollowUpHistoryPrompt(context, question, settings)
-    },
-    config
-  );
-  const answer = onDelta
-    ? await postJsonStream(config, body, {
-        extractAnswer: extractResponsesAnswer,
-        extractDelta: extractResponsesStreamDelta
-      }, signal, onDelta)
-    : extractResponsesAnswer(await postJson(config, body, signal));
-
-  return {
-    ...answer,
-    usedPreviousResponse: false,
-    usedLocalHistory: true
-  };
-}
-
-async function askFollowUpWithChatHistory(
-  question: string,
-  context: FollowUpContext,
-  settings: TutorSettings,
-  config: ApiConfig,
-  signal?: AbortSignal,
-  onDelta?: AnswerDeltaHandler
-): Promise<ModelAnswer> {
-  const body = withChatReasoning(
-    {
-      model: config.model,
-      messages: [
-      {
-        role: 'system',
-        content: buildTutorInstructions(settings)
-      },
-      {
-        role: 'user',
-        content: buildLimitedFollowUpHistoryPrompt(context, question, settings)
-      }
-      ]
-    },
-    config
-  );
-  const answer = onDelta
-    ? await postJsonStream(config, body, {
-        extractAnswer: extractChatAnswer,
-        extractDelta: extractChatStreamDelta
-      }, signal, onDelta)
-    : extractChatAnswer(await postJson(config, body, signal));
-
-  return {
-    ...answer,
-    usedPreviousResponse: false,
-    usedLocalHistory: true
-  };
-}
-
-async function askFollowUpWithGeminiHistory(
-  question: string,
-  context: FollowUpContext,
-  settings: TutorSettings,
-  config: ApiConfig,
-  signal?: AbortSignal,
-  onDelta?: AnswerDeltaHandler
-): Promise<ModelAnswer> {
-  const body = withGeminiThinking(
-    {
-      system_instruction: {
-        parts: [{ text: buildTutorInstructions(settings) }]
-      },
-      contents: [
-        {
-          role: 'user',
-          parts: [{ text: buildLimitedFollowUpHistoryPrompt(context, question, settings) }]
-        }
-      ]
-    },
-    config
-  );
-  const answer = onDelta
-    ? await postJsonStream(config, body, {
-        extractAnswer: extractGeminiAnswer,
-        extractDelta: extractGeminiStreamDelta
-      }, signal, onDelta)
-    : extractGeminiAnswer(await postJson(config, body, signal));
-
-  return {
-    ...answer,
-    usedPreviousResponse: false,
-    usedLocalHistory: true
-  };
-}
-
-async function askFollowUpWithAnthropicHistory(
-  question: string,
-  context: FollowUpContext,
-  settings: TutorSettings,
-  config: ApiConfig,
-  signal?: AbortSignal,
-  onDelta?: AnswerDeltaHandler
-): Promise<ModelAnswer> {
-  const body = withAnthropicThinking({
-    model: config.model,
-    system: buildTutorInstructions(settings),
-    messages: [
-      {
-        role: 'user',
-        content: [{ type: 'text', text: buildLimitedFollowUpHistoryPrompt(context, question, settings) }]
-      }
-    ]
-  }, config);
-  const answer = onDelta
-    ? await postJsonStream(config, body, {
-        extractAnswer: extractAnthropicAnswer,
-        extractDelta: extractAnthropicStreamDelta
-      }, signal, onDelta)
-    : extractAnthropicAnswer(await postJson(config, body, signal));
-
-  return {
-    ...answer,
-    usedPreviousResponse: false,
-    usedLocalHistory: true
   };
 }
 
@@ -1556,17 +1352,15 @@ async function askFollowUpWithLocalHistory(
   signal?: AbortSignal,
   onDelta?: AnswerDeltaHandler
 ): Promise<ModelAnswer> {
-  if (config.apiProviderType === 'gemini') {
-    return askFollowUpWithGeminiHistory(question, context, settings, config, signal, onDelta);
-  }
+  const adapter = selectAdapter(config);
+  const body = adapter.buildFollowUpBody(question, context, settings, config);
+  const answer = await callViaAdapter(adapter, body, config, signal, onDelta);
 
-  if (config.apiProviderType === 'anthropic') {
-    return askFollowUpWithAnthropicHistory(question, context, settings, config, signal, onDelta);
-  }
-
-  return config.apiMode === 'responses'
-    ? askFollowUpWithResponsesHistory(question, context, settings, config, signal, onDelta)
-    : askFollowUpWithChatHistory(question, context, settings, config, signal, onDelta);
+  return {
+    ...answer,
+    usedPreviousResponse: false,
+    usedLocalHistory: true
+  };
 }
 
 export async function askFollowUp(
@@ -1661,14 +1455,7 @@ export async function explainImageWithMetadata(
 ): Promise<ModelAnswer> {
   throwIfAborted(signal);
   const config = resolveApiConfig(settings);
-  const answer =
-    config.apiProviderType === 'gemini'
-      ? await explainWithGemini(dataUrl, settings, config, signal, onDelta)
-      : config.apiProviderType === 'anthropic'
-        ? await explainWithAnthropic(dataUrl, settings, config, signal, onDelta)
-        : config.apiMode === 'responses'
-          ? await explainWithResponses(dataUrl, settings, config, signal, onDelta)
-          : await explainWithChatCompletions(dataUrl, settings, config, signal, onDelta);
+  const answer = await explainImageViaAdapter(dataUrl, settings, config, signal, onDelta);
 
   if (!answer.text) {
     throw new Error('第三方 API 返回了无法解析的文本结构，请确认接口模式与服务商文档一致。');
@@ -1694,29 +1481,13 @@ export async function explainRecognizedTextWithMetadata(
   let answer: ModelAnswer;
 
   try {
-    answer =
-      config.apiProviderType === 'gemini'
-        ? await explainTextWithGemini(trimmed, settings, config, signal, onDelta)
-        : config.apiProviderType === 'anthropic'
-          ? await explainTextWithAnthropic(trimmed, settings, config, signal, onDelta)
-          : config.apiMode === 'responses'
-            ? await explainTextWithResponses(trimmed, settings, config, signal, onDelta)
-            : await explainTextWithChatCompletions(trimmed, settings, config, signal, onDelta);
+    answer = await explainTextViaAdapter(trimmed, settings, config, signal, onDelta);
   } catch (error) {
     if (!hasOpenAiReasoning(config) || !isRetryableApiError(error)) {
       throw error;
     }
 
-    const fallbackConfig = withoutReasoning(config);
-
-    answer =
-      fallbackConfig.apiProviderType === 'gemini'
-        ? await explainTextWithGemini(trimmed, settings, fallbackConfig, signal, onDelta)
-        : fallbackConfig.apiProviderType === 'anthropic'
-          ? await explainTextWithAnthropic(trimmed, settings, fallbackConfig, signal, onDelta)
-          : fallbackConfig.apiMode === 'responses'
-            ? await explainTextWithResponses(trimmed, settings, fallbackConfig, signal, onDelta)
-            : await explainTextWithChatCompletions(trimmed, settings, fallbackConfig, signal, onDelta);
+    answer = await explainTextViaAdapter(trimmed, settings, withoutReasoning(config), signal, onDelta);
   }
 
   if (!answer.text) {

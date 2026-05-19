@@ -4,6 +4,7 @@ export const IPC_CHANNELS = {
   explainRecognizedText: 'tutor:explain-recognized-text',
   explainProgress: 'tutor:explain-progress',
   answerDelta: 'tutor:answer-delta',
+  requestCancelled: 'tutor:request-cancelled',
   askFollowUp: 'tutor:ask-follow-up',
   cancelRequest: 'tutor:cancel-request',
   endQuestionSession: 'tutor:end-question-session',

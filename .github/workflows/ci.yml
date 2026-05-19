@@ -10,17 +10,27 @@ permissions:
   contents: read
 
 jobs:
+  # Run lint+typecheck+test on the supported Node 22 baseline. The dependency
+  # toolchain now requires Node >=22.12, so older Node lines are intentionally
+  # outside the supported development matrix. Build + bundle check stay
+  # Windows-only because that's the released installer environment.
   validate:
-    runs-on: windows-latest
+    name: Validate (${{ matrix.os }} / Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        node: [22]
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22
+          node-version: ${{ matrix.node }}
           cache: npm
 
       - name: Install dependencies
@@ -42,11 +52,53 @@ jobs:
         run: npm run security:check
 
       - name: Script syntax check
-        run: |
-          node --check server/proxy-server.mjs
-          node --check server/ngrok-dev.mjs
-          node --check server/runtime-env.mjs
-          node --check scripts/sync-release-notes.mjs
+        run: npm run syntax:check
 
-      - name: Build
-        run: npm run build
+      # Build only on the canonical Node version + Windows so Electron native
+      # downloads + bundle budget reflect the released installer environment.
+      - name: Build (release-equivalent only)
+        if: matrix.os == 'windows-latest' && matrix.node == 22
+        run: npm run build:check
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Block on high/critical vulnerabilities; keep moderates as warnings so
+      # transient noise doesn't block unrelated PRs but real security issues
+      # surface immediately. Tune the threshold here, not in dependabot.
+      - name: npm audit (high+ blocking)
+        run: npm audit --audit-level=high
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Review newly introduced dependencies
+        uses: actions/dependency-review-action@4081bf99e2866ebe428fc0477b69eb4fcda7220a # v4.4.0
+        with:
+          fail-on-severity: high
+          # Block licenses that are incompatible with this project's MIT
+          # release. Adjust as we add or vet new dependencies.
+          deny-licenses: AGPL-1.0-or-later, AGPL-3.0-or-later, GPL-3.0-or-later

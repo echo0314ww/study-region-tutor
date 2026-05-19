@@ -65,6 +65,14 @@ export function useStudyLibrary(deps: UseStudyLibraryDeps): UseStudyLibraryRetur
   const saveStudyItemsTimerRef = useRef<number | undefined>(undefined);
   const metadataRequestIdsRef = useRef(new Set<string>());
   const prevUpsertKeyRef = useRef('');
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!studyLibraryExportStatus) {
@@ -141,6 +149,10 @@ export function useStudyLibrary(deps: UseStudyLibraryDeps): UseStudyLibraryRetur
         settings: settingsWithEffectiveProxyUrl(settings)
       })
       .then(({ metadata }) => {
+        if (!isMountedRef.current) {
+          return;
+        }
+
         setStudyItems((current) => {
           const item = current.find((candidate) => candidate.id === studyItemId);
 
@@ -159,7 +171,11 @@ export function useStudyLibrary(deps: UseStudyLibraryDeps): UseStudyLibraryRetur
           });
         });
       })
-      .catch(() => metadataRequestIdsRef.current.delete(studyItemId));
+      .catch(() => {
+        if (isMountedRef.current) {
+          metadataRequestIdsRef.current.delete(studyItemId);
+        }
+      });
   }, [activeStudyItemId, conversationTurns, isLoading, ocrPreviewActive, settings, studyItems]);
 
   const isCurrentStudyItemFavorite = Boolean(

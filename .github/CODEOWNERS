@@ -1,0 +1,29 @@
+# Code owners for Study Region Tutor.
+#
+# This is a single-maintainer hobby/portfolio project, so every path falls
+# back to the same owner. The intent of this file is to declare review
+# expectations: changes to the listed paths should ping the responsible
+# owner, and reviewers can lean on these scopes to spot the right SME.
+#
+# Format: <pattern> <owner-handles>
+# Owners must be GitHub usernames or teams the repo can resolve.
+
+# Default owner — every PR pings this account unless overridden below.
+*                                   @echo0314ww
+
+# Security boundary, IPC surface, main-process: highest review bar.
+/src/main/                          @echo0314ww
+/src/preload/                       @echo0314ww
+/src/shared/validators.ts           @echo0314ww
+/src/shared/errors.ts               @echo0314ww
+/server/                            @echo0314ww
+/SECURITY.md                        @echo0314ww
+/docs/decisions/                    @echo0314ww
+
+# Release pipeline.
+/.github/workflows/                 @echo0314ww
+/scripts/                           @echo0314ww
+
+# Renderer / UI / i18n.
+/src/renderer/                      @echo0314ww
+/src/renderer/src/i18n/             @echo0314ww

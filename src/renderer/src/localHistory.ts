@@ -1,6 +1,8 @@
 import type { TutorSettings } from '../../shared/types';
 import { LOCAL_HISTORY_LIMIT, LOCAL_HISTORY_STORAGE_KEY } from './constants';
 import type { LocalHistoryItem, UiConversationTurn } from './uiTypes';
+import { readLocalStorageValue, writeLocalStorageValue } from './uiUtils';
+import { translateMessage } from './i18n';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -57,7 +59,7 @@ function sanitizeHistoryItem(raw: unknown): LocalHistoryItem | undefined {
 
 export function loadLocalHistory(): LocalHistoryItem[] {
   try {
-    const raw = localStorage.getItem(LOCAL_HISTORY_STORAGE_KEY);
+    const raw = readLocalStorageValue(LOCAL_HISTORY_STORAGE_KEY);
 
     if (!raw) {
       return [];
@@ -78,17 +80,17 @@ export function loadLocalHistory(): LocalHistoryItem[] {
 }
 
 export function saveLocalHistory(items: LocalHistoryItem[]): void {
-  try {
-    localStorage.setItem(LOCAL_HISTORY_STORAGE_KEY, JSON.stringify(items.slice(0, LOCAL_HISTORY_LIMIT)));
-  } catch (error) {
-    console.warn(`Unable to persist local history: ${error instanceof Error ? error.message : String(error)}`);
-  }
+  writeLocalStorageValue(
+    LOCAL_HISTORY_STORAGE_KEY,
+    JSON.stringify(items.slice(0, LOCAL_HISTORY_LIMIT)),
+    'local history'
+  );
 }
 
 export function deriveHistoryTitle(turns: UiConversationTurn[]): string {
   const firstUser = turns.find((turn) => turn.role === 'user' && turn.content.trim());
   const firstAssistant = turns.find((turn) => turn.role === 'assistant' && turn.content.trim());
-  const source = (firstUser || firstAssistant)?.content.replace(/\s+/g, ' ').trim() || '未命名题目';
+  const source = (firstUser || firstAssistant)?.content.replace(/\s+/g, ' ').trim() || translateMessage('zh-CN', 'history.untitled');
 
   return source.length > 36 ? `${source.slice(0, 36)}...` : source;
 }

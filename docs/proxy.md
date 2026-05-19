@@ -1,4 +1,4 @@
-# Proxy And Ngrok
+# 代理服务与 ngrok
 
 本文档记录代理服务、ngrok、代理 Token、多 Token 和限流配置。provider 协议配置见 `docs/provider-config.md`。
 
@@ -96,12 +96,24 @@ npm run ngrok:dev
 ## 用户端配置
 
 1. 打开设置页。
-2. 把“API 连接模式”切换为“代理服务”。
+2. 把"API 连接模式"切换为"代理服务"。
 3. 首次使用时填写维护者分配的代理 Token。
-4. 点击“刷新代理服务商”。
+4. 点击"刷新代理服务商"。
 5. 选择服务商和模型。
 
 刷新代理服务商成功后，应用会把代理 Token 保存在用户本机主进程安全存储路径。服务端 Token 更换后，旧 Token 会被拒绝，应用会清除旧 Token 并提示重新填写。
+
+## 运行时与安全相关环境变量
+
+下列变量只影响代理服务的运行方式，不会改变协议行为。`proxy:dev` 启动后修改这些值需要重启进程才会生效。
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `TUTOR_PROXY_BIND_HOST` | `0.0.0.0` | 监听地址。需要仅本机回环时设为 `127.0.0.1`；同局域网共享时保持默认。 |
+| `TUTOR_PROXY_HIDE_HEALTH_DETAILS` | `false` | 设为 `true` 后 `/health` 会隐藏 `tokenCount`、`providerCount`、`serviceUrls`、限流和公告字段，仅返回 `status` / `loadedAt` / `listeningPort`。代理管理面板对应字段会显示「未知」。 |
+| `TUTOR_PROXY_ACCESS_LOG` | `true` | 每个请求落地后输出 `[access] METHOD STATUS DURATION CLIENT_IP PATH token=<id>`。设为 `false` 可关闭。 |
+
+`TUTOR_PROXY_HIDE_HEALTH_DETAILS=true` 适合把代理暴露到公网时使用——`/health` 仍可作为存活探针，但不会泄露多少个 Token、几个 provider 以及局域网/公网 URL 列表。代理管理面板对应字段会显示"未知"。
 
 ## 排障顺序
 

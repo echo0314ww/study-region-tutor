@@ -67,7 +67,14 @@ npm run test:coverage
 npm run validate
 ```
 
-发布前还需要额外运行 `npm run build` 和脚本语法检查，具体以 `docs/release-checklist.md` 为准。
+发布前还需要额外运行 `npm run build:check`，具体以 `docs/release-checklist.md` 为准。
+
+## 测试要求
+
+- 纯函数、协议、导出、设置持久化和安全边界优先写 Vitest 单元测试。
+- UI 状态、键盘可访问性、复制 fallback、设置向导顺序和代理透传等交互改动需要补充聚焦测试或手动验证说明。
+- 不要在测试中读取 `.env.local`，不要使用真实 API Key、代理 Token、ngrok Token 或私人截图。
+- 详细测试分层和当前覆盖缺口见 `docs/testing.md`。
 
 ## 提交 Pull Request
 
@@ -81,14 +88,33 @@ npm run validate
    npm run validate
    ```
 
-3. 提交时写清楚、有描述性的提交消息。
+3. 提交时使用 Conventional Commits 风格的提交消息（推荐但非强制）：
+   ```text
+   <type>(<scope>): <subject>
+   ```
+   常用 type：
+   - `feat`：新功能
+   - `fix`：bug 修复
+   - `refactor`：重构（不改变行为）
+   - `perf`：性能改进
+   - `docs`：文档
+   - `test`：测试
+   - `build`：构建脚本 / 依赖
+   - `ci`：CI/CD
+   - `chore`：杂项
+
+   示例：
+   ```text
+   feat(settings): add high-contrast theme and font scale options
+   fix(ocr): keep shared worker alive when a request is cancelled
+   docs(troubleshooting): cover Defender SmartScreen warning
+   ```
+
+   不强制要求每个 commit 都符合 Conventional Commits，但发布日志维护时这种格式最容易拆分。
 
 4. 推送分支并向 `main` 发起 Pull Request。
 
-5. PR 描述中请说明：
-   - 改动内容
-   - 为什么需要这个改动
-   - 如何测试的
+5. PR 描述请按 `.github/pull_request_template.md` 填写：改动类型、测试、用户可见变化、i18n / 文档同步、安全 / 隐私边界。
 
 ## 文档同步
 
@@ -98,6 +124,8 @@ npm run validate
 - `RELEASE_NOTES.md` — 面向用户的简要说明
 - `README.md` — 快速入口
 - `src/renderer/src/guides.ts` — 应用内向导
+- `docs/testing.md` / `docs/troubleshooting.md` — 测试或排障规则变化
+- `docs/i18n.md` — 翻译流程或新语言相关变化
 
 详细规则见 `docs/documentation-policy.md`。
 

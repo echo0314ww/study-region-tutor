@@ -56,7 +56,14 @@ export function metadataFromAnswer(text: string): StudyMetadata {
     throw new Error('结构化信息提取结果不是 JSON 对象。');
   }
 
-  const parsed = JSON.parse(source.slice(start, end + 1)) as unknown;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(source.slice(start, end + 1)) as unknown;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    const preview = source.slice(start, Math.min(end + 1, start + 200)).replace(/\s+/g, ' ');
+    throw new Error(`结构化信息提取结果不是合法 JSON：${reason}（片段：${preview}）`);
+  }
 
   if (!isRecord(parsed)) {
     throw new Error('结构化信息提取结果不是 JSON 对象。');

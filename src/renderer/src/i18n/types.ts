@@ -88,6 +88,12 @@ export interface Messages {
   'settings.theme.system': string;
   'settings.theme.light': string;
   'settings.theme.dark': string;
+  'settings.theme.highContrast': string;
+  'settings.fontScale': string;
+  'settings.fontScale.small': string;
+  'settings.fontScale.normal': string;
+  'settings.fontScale.large': string;
+  'settings.fontScale.extraLarge': string;
   'settings.reasoningOnly': string;
   'settings.language.zh': string;
   'settings.language.en': string;
@@ -225,6 +231,7 @@ export interface Messages {
   // Toast
   'toast.copied': string;
   'toast.exported': string;
+  'toast.dismiss': string;
 
   // Study library
   'studyLibrary.title': string;
@@ -300,6 +307,7 @@ export interface Messages {
   'studyItem.reviewGood': string;
   'studyItem.reviewHard': string;
   'studyItem.reviewWrong': string;
+  'studyItem.reviewIntervalDays': string;
   'studyItem.favorite': string;
   'studyItem.unfavorite': string;
   'studyItem.reviewCount': string;
@@ -513,6 +521,72 @@ export interface Messages {
   'studyLibrary.modelUnknown': string;
   'studyLibrary.topicUnknown': string;
   'studyLibrary.questionTypeUnknown': string;
+
+  // A11y / aria labels
+  'a11y.toolbar': string;
+  'a11y.resultPanel': string;
+  'a11y.resizeNorth': string;
+  'a11y.resizeSouth': string;
+  'a11y.resizeEast': string;
+  'a11y.resizeWest': string;
+  'a11y.resizeNorthEast': string;
+  'a11y.resizeNorthWest': string;
+  'a11y.resizeSouthEast': string;
+  'a11y.resizeSouthWest': string;
+  'a11y.captureKeyHint': string;
+
+  // Error boundary
+  'errorBoundary.title': string;
+  'errorBoundary.body': string;
+  'errorBoundary.reset': string;
+  'errorBoundary.reload': string;
+
+  // Follow-up bar
+  'followUp.submitHint': string;
+
+  // Lazy panel loading
+  'app.loadingPanel': string;
+
+  // API error messages surfaced in the settings UI
+  'api.errors.modelListEmpty': string;
+  'api.errors.modelListFailed': string;
+  'api.errors.providerListFailed': string;
+  'api.errors.configFileFailed': string;
+  'api.errors.proxyNotConfigured': string;
+  'api.errors.providerSwitchHint': string;
+
+  // Misc renderer text
+  'history.untitled': string;
+  'announcement.serviceUnavailable': string;
+
+  // Explain session feedback
+  'session.stopped': string;
+  'session.stopping': string;
+  'session.explainFailed': string;
+  'session.followUpFailed': string;
+  'session.ocrEmpty': string;
+
+  // Auto-updater status messages
+  'update.status.idle': string;
+  'update.status.checking': string;
+  'update.status.available': string;
+  'update.status.notAvailable': string;
+  'update.status.downloading': string;
+  'update.status.downloaded': string;
+  'update.status.error': string;
+  'update.status.windowsOnly': string;
+  'update.status.devSkipCheck': string;
+  'update.status.devSkipDownload': string;
+  'update.status.nothingToDownload': string;
+
+  // History panel extended filters
+  'studyLibrary.allDifficulties': string;
+  'studyLibrary.dateFrom': string;
+  'studyLibrary.dateTo': string;
+
+  // Progress markdown headers (must match the strings emitted by main/progressMessages.ts)
+  'progress.headerProcessing': string;
+  'progress.headerFailure': string;
 }
 
 export type MessageKey = keyof Messages;

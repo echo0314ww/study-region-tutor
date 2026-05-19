@@ -4,6 +4,12 @@ Study Region Tutor 是一个 Electron + React + TypeScript 桌面学习辅助应
 
 项目面向学习场景，不用于考试作弊。应用不会隐藏窗口、绕过监控、自动提交答案、自动点击网页或规避检测。默认提示词要求模型给出思路、步骤和关键概念；遇到正式考试、竞赛、测验或受限制平台时，只提供学习性讲解和建议。
 
+## 平台支持
+
+- **Windows x64**：官方安装包通过 GitHub Releases 发布（NSIS 安装器，未代码签名 — 首次运行 SmartScreen 可能提示，详见 `docs/troubleshooting.md`）。
+- **macOS / Linux**：仅支持源码运行（`npm install && npm run dev`）。打包脚本目前只配置了 Windows 目标，macOS 屏幕录制权限说明见本文末尾。
+- **Node.js**：开发需要 ≥ 22.12.0；本项目锁定使用 Node 22（见 `.nvmrc`）。
+
 ## 快速开始
 
 ```bash
@@ -44,14 +50,19 @@ npm run dev:tabs
 - `docs/provider-config.md`：OpenAI-compatible、Gemini、Anthropic provider 配置。
 - `docs/announcements.md`：公告文件、版本公告和客户端展示规则。
 - `docs/release-checklist.md`：功能完成和发布前检查清单。
-- `docs/codex-handoff.md`：Codex 接手和协作规范。
-- `docs/proxy-config.example.env`：代理和 provider 配置模板，不含真实密钥。
+- `docs/testing.md`：测试分层、测试数据规则和当前优先补齐的覆盖缺口。
+- `docs/troubleshooting.md`：Windows 权限、模型列表、代理 Token、OCR 语言数据和截图问题排障。
+- `.env.example`：代理和 provider 配置模板，不含真实密钥。
 
 项目规范：
 
-- `CONTRIBUTING.md`：贡献指南（环境要求、代码规范、PR 流程）。
+- `CONTRIBUTING.md`：贡献指南（环境要求、代码规范、PR 流程、Conventional Commits）。
+- `CODE_OF_CONDUCT.md`：行为准则。
+- `SUPPORT.md`：用户支持渠道与提问规范。
+- `SECURITY.md`：安全披露、支持版本和敏感数据边界。
 - `LICENSE`：MIT 许可证。
 - `.env.example`：环境变量配置模板。
+- `.nvmrc`：推荐 Node.js 版本。
 
 Windows PowerShell 查看中文文档时，优先使用：
 
@@ -175,12 +186,9 @@ npm run docs:check
 npm run typecheck
 npm run lint
 npm run test
-npm run build
+npm run build:check
 npm run security:check
-node --check server/proxy-server.mjs
-node --check server/ngrok-dev.mjs
-node --check server/runtime-env.mjs
-node --check scripts/sync-release-notes.mjs
+npm run syntax:check
 ```
 
 基础验证也可以运行：
@@ -189,7 +197,7 @@ node --check scripts/sync-release-notes.mjs
 npm run validate
 ```
 
-`npm run validate` 覆盖类型检查、Lint、测试、文档检查和安全边界检查；发布前仍需额外运行 `npm run build` 和上面的脚本语法检查。
+`npm run validate` 覆盖类型检查、Lint、测试、文档检查、安全边界检查和脚本语法检查；发布前仍需额外运行 `npm run build:check`。
 
 当前 Windows Codex 环境中，`npm run test`、`npm run build`、`npm run dist` 偶尔会因为 esbuild `spawn EPERM` 失败；提升权限重跑通常可以通过。
 

@@ -11,12 +11,19 @@ interface ConfirmModalProps {
 }
 
 export function ConfirmModal({ title, body, confirmLabel, danger, onCancel, onConfirm }: ConfirmModalProps): JSX.Element {
-  const trapRef = useFocusTrap<HTMLElement>();
+  const trapRef = useFocusTrap<HTMLElement>({ onEscape: onCancel });
   const { t } = useTranslation();
 
   return (
-    <div className="confirm-modal-backdrop" data-interactive="true">
-      <section ref={trapRef} className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+    <div className="confirm-modal-backdrop" data-interactive="true" onClick={onCancel}>
+      <section
+        ref={trapRef}
+        className="confirm-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="confirm-modal-title"
+        onClick={(event) => event.stopPropagation()}
+      >
         <div>
           <strong id="confirm-modal-title">{title}</strong>
           <p>{body}</p>

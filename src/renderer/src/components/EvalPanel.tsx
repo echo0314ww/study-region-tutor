@@ -3,12 +3,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ApiProviderOption, ModelOption, PromptEvalRun, PromptTemplateId, TutorSettings } from '../../../shared/types';
 import { useTranslation } from '../i18n';
 import type { MessageKey } from '../i18n';
-import { createRequestId } from '../uiUtils';
+import { createRequestId, readLocalStorageValue, settingsWithEffectiveProxyUrl, writeLocalStorageValue } from '../uiUtils';
 
 export interface EvalPanelProps {
   settings: TutorSettings;
   apiProviders: ApiProviderOption[];
   modelOptions: ModelOption[];
+  effectiveProxyUrl: string;
   onCopy: (text: string) => void;
 }
 
@@ -18,7 +19,7 @@ const PROMPT_TEMPLATE_IDS: PromptTemplateId[] = ['standard', 'concise', 'socrati
 
 function loadEvalRuns(): PromptEvalRun[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(EVAL_HISTORY_KEY) || '[]') as unknown;
+    const parsed = JSON.parse(readLocalStorageValue(EVAL_HISTORY_KEY) || '[]') as unknown;
 
     return Array.isArray(parsed) ? (parsed.filter((item) => typeof item === 'object' && item !== null) as PromptEvalRun[]) : [];
   } catch {
@@ -27,11 +28,7 @@ function loadEvalRuns(): PromptEvalRun[] {
 }
 
 function saveEvalRuns(runs: PromptEvalRun[]): void {
-  try {
-    localStorage.setItem(EVAL_HISTORY_KEY, JSON.stringify(runs.slice(0, 50)));
-  } catch {
-    // Eval history is optional; failed persistence should not block the panel.
-  }
+  writeLocalStorageValue(EVAL_HISTORY_KEY, JSON.stringify(runs.slice(0, 50)), 'prompt evaluation history');
 }
 
 function formatEvalRun(run: PromptEvalRun, t: (key: MessageKey, params?: Record<string, string | number>) => string): string {
@@ -47,7 +44,7 @@ function formatEvalRun(run: PromptEvalRun, t: (key: MessageKey, params?: Record<
     .join('\n');
 }
 
-export function EvalPanel({ settings, apiProviders, modelOptions, onCopy }: EvalPanelProps): JSX.Element {
+export function EvalPanel({ settings, apiProviders, modelOptions, effectiveProxyUrl, onCopy }: EvalPanelProps): JSX.Element {
   const { t } = useTranslation();
   const templateLabelMap: Record<PromptTemplateId, string> = {
     standard: t('eval.templateStandard'),
@@ -127,7 +124,7 @@ export function EvalPanel({ settings, apiProviders, modelOptions, onCopy }: Eval
       const response = await window.studyTutor.runPromptEval({
         requestId,
         inputText: inputText.trim(),
-        settings,
+        settings: settingsWithEffectiveProxyUrl(settings, effectiveProxyUrl),
         variants
       });
       const nextRuns = [...response.runs, ...runs].slice(0, 50);
@@ -243,11 +240,18 @@ export function EvalPanel({ settings, apiProviders, modelOptions, onCopy }: Eval
                       updateRuns(runs.map((item) => (item.id === run.id ? { ...item, rating: rating as 1 | 2 | 3 | 4 | 5 } : item)))
                     }
                     title={t('eval.ratingTitle', { rating })}
+                    aria-label={t('eval.ratingTitle', { rating })}
                   >
                     <Star size={14} />
                   </button>
                 ))}
-                <button className="icon-button ghost" type="button" onClick={() => onCopy(formatEvalRun(run, t))} title={t('eval.copyResult')}>
+                <button
+                  className="icon-button ghost"
+                  type="button"
+                  onClick={() => onCopy(formatEvalRun(run, t))}
+                  title={t('eval.copyResult')}
+                  aria-label={t('eval.copyResult')}
+                >
                   <Clipboard size={15} />
                 </button>
               </div>

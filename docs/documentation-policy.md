@@ -1,6 +1,6 @@
-# Documentation Policy
+# 文档规范
 
-本文档定义文档更新规则，目标是减少重复、避免版本漂移，并保证新账号/新对话能清晰接手。
+本文档定义文档更新规则，目标是减少重复、避免版本漂移，并保证新维护者或新对话能清晰接手。
 
 ## 核心原则
 
@@ -16,13 +16,13 @@
 | 改动类型 | 必改 | 可能需要 |
 | --- | --- | --- |
 | 用户可见 UI、截图、OCR、追问、设置页 | `CHANGELOG.md`、`RELEASE_NOTES.md`、`README.md`、`src/renderer/src/guides.ts` | `PROJECT_CONTEXT.md`、`tests/guides.test.ts` |
-| 代理、ngrok、Token、限流 | `docs/proxy.md`、`docs/proxy-config.example.env`、`CHANGELOG.md` | `README.md`、`docs/architecture.md`、`docs/release-checklist.md` |
+| 代理、ngrok、Token、限流 | `docs/proxy.md`、`.env.example`、`CHANGELOG.md` | `README.md`、`docs/architecture.md`、`docs/release-checklist.md` |
 | provider 协议或模型参数 | `docs/provider-config.md`、`docs/architecture.md`、`CHANGELOG.md` | `README.md`、相关测试 |
 | 公告格式或公告行为 | `docs/announcements.md`、`announcements/releases.json` | `README.md`、`RELEASE_NOTES.md` |
-| 发布流程 | `docs/release.md`、`docs/release-checklist.md`、`docs/codex-handoff.md` | `PROJECT_CONTEXT.md` |
+| 发布流程 | `docs/release.md`、`docs/release-checklist.md`、`docs/START_HERE.md` | `PROJECT_CONTEXT.md` |
 | 架构边界或 IPC 边界 | `docs/architecture.md`、`PROJECT_CONTEXT.md` | `docs/decisions/` |
 | 安全/隐私边界 | `docs/architecture.md`、`docs/decisions/` | `README.md`、`docs/release-checklist.md` |
-| 文档体系 | `docs/START_HERE.md`、本文档、`scripts/check-docs.mjs` | `README.md`、`docs/codex-handoff.md` |
+| 文档体系 | `docs/START_HERE.md`、本文档、`scripts/check-docs.mjs` | `README.md` |
 
 ## 版本相关文档
 

@@ -14,7 +14,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Validate release tag
         shell: pwsh
@@ -24,7 +24,7 @@ jobs:
           }
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -48,11 +48,7 @@ jobs:
         run: npm run security:check
 
       - name: Script syntax check
-        run: |
-          node --check server/proxy-server.mjs
-          node --check server/ngrok-dev.mjs
-          node --check server/runtime-env.mjs
-          node --check scripts/sync-release-notes.mjs
+        run: npm run syntax:check
 
       - name: Build and publish Windows release
         run: npm run publish:win
@@ -60,9 +56,38 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GH_TOKEN: ${{ github.token }}
 
+      - name: Verify release artifacts
+        shell: pwsh
+        # The publish step uploads the installer + latest.yml. Verify both
+        # ended up on disk and that latest.yml's `version` matches the tag
+        # before the release notes step runs. Catches half-failed uploads.
+        run: |
+          $expected = "${{ github.ref_name }}".TrimStart('v')
+          $latestYml = Get-ChildItem -Path release -Filter latest.yml | Select-Object -First 1
+          if (-not $latestYml) { throw "release/latest.yml is missing" }
+          $content = Get-Content $latestYml.FullName -Raw
+          if ($content -notmatch "version:\s*$([regex]::Escape($expected))") {
+            throw "release/latest.yml version does not match $expected. Content: $content"
+          }
+          $installer = Get-ChildItem -Path release -Filter "Study-Region-Tutor-Setup-$expected.exe" | Select-Object -First 1
+          if (-not $installer) { throw "Windows installer for $expected was not produced" }
+          Write-Host "Verified $($installer.Name) and $($latestYml.Name)"
+
       - name: Sync release notes
         if: startsWith(github.ref, 'refs/tags/')
         run: node scripts/sync-release-notes.mjs --tag "${{ github.ref_name }}"
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+
+      - name: Cleanup half-failed release on error
+        if: failure() && startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        # If publish:win or verification failed mid-run, remove the partial
+        # GitHub Release so the next retry isn't confused. We don't delete
+        # the tag itself — that's a human decision.
+        run: |
+          gh release delete "${{ github.ref_name }}" --yes --cleanup-tag=false 2>$null
+          Write-Host "Release ${{ github.ref_name }} cleanup attempted (errors above are expected if no draft existed)"
+        env:
+          GH_TOKEN: ${{ github.token }}

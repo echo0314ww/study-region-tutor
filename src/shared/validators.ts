@@ -9,6 +9,7 @@ import type {
   ExplainRecognizedTextRequest,
   ExplainRequest,
   FollowUpRequest,
+  FontScaleSetting,
   InputMode,
   OcrLanguage,
   OcrPreviewReason,
@@ -40,7 +41,8 @@ const OCR_LANGUAGES = ['chi_sim', 'eng'] as const satisfies readonly OcrLanguage
 const OCR_PREPROCESS_MODES = ['auto', 'none', 'contrast', 'binary', 'multi'] as const satisfies readonly OcrPreprocessMode[];
 const OCR_PREVIEW_REASONS = ['ocr-mode', 'image-fallback'] as const satisfies readonly OcrPreviewReason[];
 const TUTOR_LANGUAGES = ['zh-CN', 'en'] as const satisfies readonly TutorLanguage[];
-const THEME_SETTINGS = ['light', 'dark', 'system'] as const satisfies readonly ThemeSetting[];
+const THEME_SETTINGS = ['light', 'dark', 'system', 'high-contrast'] as const satisfies readonly ThemeSetting[];
+const FONT_SCALE_SETTINGS = ['small', 'normal', 'large', 'extra-large'] as const satisfies readonly FontScaleSetting[];
 const REASONING_EFFORTS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const satisfies readonly ReasoningEffortSetting[];
 const PROMPT_TEMPLATE_IDS = ['standard', 'concise', 'socratic', 'exam-safe', 'custom'] as const satisfies readonly PromptTemplateId[];
 const SHORTCUT_ACTIONS = [
@@ -221,6 +223,9 @@ export function parseTutorSettings(value: unknown, path = 'settings'): TutorSett
     ...(value.theme === undefined
       ? { theme: 'system' as const }
       : { theme: enumValue(value.theme, THEME_SETTINGS, `${path}.theme`) }),
+    ...(value.fontScale === undefined
+      ? {}
+      : { fontScale: enumValue(value.fontScale, FONT_SCALE_SETTINGS, `${path}.fontScale`) }),
     ...(value.promptTemplateId === undefined
       ? {}
       : { promptTemplateId: enumValue(value.promptTemplateId, PROMPT_TEMPLATE_IDS, `${path}.promptTemplateId`) }),
@@ -279,6 +284,44 @@ function isPrivateOrReservedIpv6(hostname: string): boolean {
   return false;
 }
 
+export interface UntrustedHostOptions {
+  allowLoopback?: boolean;
+}
+
+export function isUntrustedHost(hostname: string, options: UntrustedHostOptions = {}): boolean {
+  const lower = hostname.toLowerCase();
+  const ipv4Parts = lower.split('.').map((part) => Number(part));
+  const isIpv4 = ipv4Parts.length === 4 && ipv4Parts.every((part) => Number.isInteger(part) && part >= 0 && part <= 255);
+  const isPrivateIpv4 =
+    isIpv4 &&
+    (ipv4Parts[0] === 10 ||
+      ipv4Parts[0] === 127 ||
+      (ipv4Parts[0] === 169 && ipv4Parts[1] === 254) ||
+      (ipv4Parts[0] === 172 && ipv4Parts[1] >= 16 && ipv4Parts[1] <= 31) ||
+      (ipv4Parts[0] === 192 && ipv4Parts[1] === 168) ||
+      ipv4Parts[0] === 0);
+  const isLoopbackIpv4 = isIpv4 && (ipv4Parts[0] === 127 || ipv4Parts[0] === 0);
+
+  // Detect decimal IP (e.g. http://2130706433) and octal IP (e.g. http://0177.0.0.1)
+  const isDecimalIp = /^\d{8,10}$/.test(lower);
+  const isOctalIp = /^0\d+(\.\d+){0,3}$/.test(lower);
+
+  const isLoopbackOrLocal =
+    lower === 'localhost' || lower === '::1' || lower === '[::1]' || lower.endsWith('.localhost');
+
+  if (options.allowLoopback && (isLoopbackOrLocal || isLoopbackIpv4)) {
+    return false;
+  }
+
+  return (
+    isPrivateIpv4 ||
+    isLoopbackOrLocal ||
+    isDecimalIp ||
+    isOctalIp ||
+    isPrivateOrReservedIpv6(lower)
+  );
+}
+
 export function parseOptionalSourceUrl(value: unknown): string | undefined {
   if (value === undefined) {
     return undefined;
@@ -306,26 +349,7 @@ export function parseOptionalSourceUrl(value: unknown): string | undefined {
     fail('sourceUrl', 'expected URL without credentials');
   }
 
-  const hostname = url.hostname.toLowerCase();
-  const ipv4Parts = hostname.split('.').map((part) => Number(part));
-  const isIpv4 = ipv4Parts.length === 4 && ipv4Parts.every((part) => Number.isInteger(part) && part >= 0 && part <= 255);
-  const isPrivateIpv4 =
-    isIpv4 &&
-    (ipv4Parts[0] === 10 ||
-      ipv4Parts[0] === 127 ||
-      (ipv4Parts[0] === 169 && ipv4Parts[1] === 254) ||
-      (ipv4Parts[0] === 172 && ipv4Parts[1] >= 16 && ipv4Parts[1] <= 31) ||
-      (ipv4Parts[0] === 192 && ipv4Parts[1] === 168) ||
-      ipv4Parts[0] === 0);
-
-  // Detect decimal IP (e.g. http://2130706433) and octal IP (e.g. http://0177.0.0.1)
-  const isDecimalIp = /^\d{8,10}$/.test(hostname);
-  const isOctalIp = /^0\d+(\.\d+){0,3}$/.test(hostname);
-
-  const isLoopbackOrLocal =
-    hostname === 'localhost' || hostname === '::1' || hostname === '[::1]' || hostname.endsWith('.localhost');
-
-  if (isPrivateIpv4 || isLoopbackOrLocal || isDecimalIp || isOctalIp || isPrivateOrReservedIpv6(hostname)) {
+  if (isUntrustedHost(url.hostname)) {
     fail('sourceUrl', 'expected a trusted public proxy URL');
   }
 

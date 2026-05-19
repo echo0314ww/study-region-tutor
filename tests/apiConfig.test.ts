@@ -655,7 +655,7 @@ describe('resolveApiConfig', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     await expect(
-      explainRecognizedTextWithMetadata('棰樼洰鏂囨湰', {
+      explainRecognizedTextWithMetadata('题目文本', {
         ...baseSettings,
         reasoningEffort: 'minimal'
       })
@@ -686,7 +686,7 @@ describe('resolveApiConfig', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     await expect(
-      explainRecognizedTextWithMetadata('棰樼洰鏂囨湰', {
+      explainRecognizedTextWithMetadata('题目文本', {
         ...baseSettings,
         providerId: 'makelove',
         apiBaseUrl: '',
@@ -731,7 +731,7 @@ describe('resolveApiConfig', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     await expect(
-      explainRecognizedTextWithMetadata('棰樼洰鏂囨湰', {
+      explainRecognizedTextWithMetadata('题目文本', {
         ...baseSettings,
         providerId: 'makelove',
         apiBaseUrl: '',
