@@ -1,12 +1,11 @@
-# Release Checklist
+# 发布前检查清单
 
-这个清单用于功能完成、版本发布和交接前自检。正式发布前应逐项确认；普通功能改动至少完成“功能改动后”和“验证”中相关项。
+这个清单用于功能完成、版本发布和交接前自检。正式发布前应逐项确认；普通功能改动至少完成"功能改动后"和"验证"中相关项。
 
-## 新 Codex 会话接手
+## 新会话接手
 
 - [ ] 阅读 `docs/START_HERE.md`。
 - [ ] 阅读 `PROJECT_CONTEXT.md`。
-- [ ] 阅读 `docs/codex-handoff.md`。
 - [ ] 阅读 `docs/architecture.md`。
 - [ ] 按任务类型阅读 `docs/proxy.md`、`docs/provider-config.md`、`docs/announcements.md`、`docs/release.md` 或 `docs/documentation-policy.md`。
 - [ ] 查看最近的 `docs/dev-log/YYYY-MM-DD.md`。
@@ -19,12 +18,12 @@
 - [ ] 确认专题文档是否需要更新：`docs/proxy.md`、`docs/provider-config.md`、`docs/announcements.md`、`docs/release.md`、`docs/documentation-policy.md`。
 - [ ] 更新 `CHANGELOG.md` 的 `Unreleased`，记录面向开发者的详细变化。
 - [ ] 更新 `RELEASE_NOTES.md` 的 `Unreleased`，记录面向普通用户的简短变化。
-- [ ] 更新 `PROJECT_CONTEXT.md`，让下一次 Codex 对话能恢复当前系统约定。
+- [ ] 更新 `PROJECT_CONTEXT.md`，让下一次对话能恢复当前系统约定。
 - [ ] 如涉及版本公告或发布，更新 `announcements/releases.json`。
-- [ ] 如涉及版本发布或用户可见变化，检查 `src/renderer/src/guides.ts`：判断是否需要填充“本版本新增向导”，并判断整体功能向导是否需要更新；已发布版本的新增向导条目应继续保留在历史版本向导回顾中，不要删除；若不需要更新，也在实施记录或提交说明中写明原因。
+- [ ] 如涉及版本发布或用户可见变化，检查 `src/renderer/src/guides.ts`：判断是否需要填充"本版本新增向导"，并判断整体功能向导是否需要更新；已发布版本的新增向导条目应继续保留在历史版本向导回顾中，不要删除；若不需要更新，也在实施记录或提交说明中写明原因。
 - [ ] 如改动过程值得回溯，新增或更新 `docs/dev-log/YYYY-MM-DD.md`。
 - [ ] 如形成长期流程、边界或取舍，新增或更新 `docs/decisions/` 中的 ADR。
-- [ ] 如涉及代理服务、Token、限流或 provider 协议配置，更新 `docs/proxy-config.example.env`。
+- [ ] 如涉及代理服务、Token、限流或 provider 协议配置，更新 `.env.example`。
 - [ ] 确认没有把 `.env.local`、API Key、代理 Token、ngrok Token 或 GitHub token 写入文档。
 
 ## 验证
@@ -34,12 +33,9 @@
 - [ ] `npm run typecheck`
 - [ ] `npm run lint`
 - [ ] `npm run test`
-- [ ] `npm run build`
+- [ ] `npm run build:check`
 - [ ] `npm run security:check`
-- [ ] `node --check server/proxy-server.mjs`
-- [ ] `node --check server/ngrok-dev.mjs`
-- [ ] `node --check server/runtime-env.mjs`
-- [ ] `node --check scripts/sync-release-notes.mjs`
+- [ ] `npm run syntax:check`
 - [ ] 代理配置热更新验证：编辑、删除、恢复、重命名 `.env.local` 后，`/health` 能在不重启 `npm run proxy:dev` 的情况下反映当前状态；删除 `AI_PROVIDERS` 后应返回 503，恢复后应回到 200。
 - [ ] 代理端口热更新验证：修改 `TUTOR_PROXY_PORT` 后，`npm run proxy:dev` 和 `npm run ngrok:dev` 最终指向同一端口，旧端口不再被误判为可用。
 - [ ] 连接路径验证：本地直连、代理模式内置默认地址、代理模式手动地址、无 Token 公告读取、带 Token API 代理均完成一次冒烟检查。
@@ -58,7 +54,7 @@
 - [ ] 已回看历史版本新增向导，确认旧版本条目仍可从“历史版本向导回顾”访问。
 - [ ] Git 工作区中没有误提交 `out/`、`release/`、`node_modules/` 或本地配置文件。
 - [ ] 发布统一走 GitHub Actions：推送 `vX.Y.Z` tag 触发 `.github/workflows/release-windows.yml`，工作流会校验 tag 格式，不要在本机手动发布 GitHub Release。
-- [ ] `.github/workflows/release-windows.yml` 会运行 `npm run docs:check`、`typecheck`、`lint`、`test`、`security:check`、脚本语法检查和 `npm run publish:win`。
+- [ ] `.github/workflows/release-windows.yml` 会运行 `npm run docs:check`、`typecheck`、`lint`、`test`、`security:check`、脚本语法检查和 `npm run publish:win`；`publish:win` 会先执行 `npm run build:check`。
 - [ ] GitHub Actions 使用仓库自带 `GITHUB_TOKEN` 和兼容变量 `GH_TOKEN`，不需要 Personal Access Token。
 - [ ] Release body 由 `scripts/sync-release-notes.mjs` 从 `RELEASE_NOTES.md` 同步。
 - [ ] GitHub Actions 发布完成后，运行 `npm run dist` 同步本地 `release/`。

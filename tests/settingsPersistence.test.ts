@@ -3,9 +3,11 @@ import type { TutorSettings } from '../src/shared/types';
 import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY } from '../src/renderer/src/constants';
 import {
   loadPersistedSettings,
+  readLocalStorageValue,
   savePersistedSettings,
   saveReadAnnouncementRevision,
-  settingsWithPersistedUserSettings
+  settingsWithPersistedUserSettings,
+  writeLocalStorageValue
 } from '../src/renderer/src/uiUtils';
 
 function installLocalStorage(storage: Pick<Storage, 'getItem' | 'setItem'>): void {
@@ -91,5 +93,21 @@ describe('settings persistence', () => {
     expect(() => saveReadAnnouncementRevision('revision-1')).not.toThrow();
     expect(() => savePersistedSettings(DEFAULT_SETTINGS)).not.toThrow();
     expect(warning).toHaveBeenCalled();
+  });
+
+  it('reports unavailable localStorage without throwing', () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    installLocalStorage({
+      getItem: () => {
+        throw new Error('storage disabled');
+      },
+      setItem: () => {
+        throw new Error('storage disabled');
+      }
+    });
+
+    expect(readLocalStorageValue('missing')).toBeNull();
+    expect(writeLocalStorageValue('missing', 'value', 'test state')).toBe(false);
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('test state'));
   });
 });

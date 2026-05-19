@@ -40,12 +40,14 @@ import type {
   RunPromptEvalRequest,
   RunPromptEvalResult,
   StudyLibraryBackup,
+  TutorLanguage,
   TutorSettings,
   UpdateStatusEvent
 } from '../shared/types';
 import { getVirtualBounds } from './geometry';
 import { loadLocalEnv, userConfigEnvDir } from './env';
 import { abortableDelay, isOperationCanceled, throwIfAborted } from './cancel';
+import { translateProgress, type ProgressMessageKey } from './progressMessages';
 import type { ModelAnswer } from './openaiClient';
 import {
   askFollowUp,
@@ -90,7 +92,8 @@ const activeRequestControllers = new Map<string, AbortController>();
 let isMousePassthroughEnabled = false;
 let latestUpdateStatus: UpdateStatusEvent = {
   status: 'idle',
-  message: '尚未检查更新。'
+  message: '尚未检查更新。',
+  messageKey: 'update.status.idle'
 };
 
 function currentVirtualBounds(): RegionBounds {
@@ -141,7 +144,7 @@ function createWindow(): void {
     skipTaskbar: false,
     title: 'Study Region Tutor',
     webPreferences: {
-      preload: join(__dirname, '../preload/index.mjs'),
+      preload: join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
@@ -192,14 +195,16 @@ function registerAutoUpdater(): void {
   autoUpdater.on('checking-for-update', () => {
     emitUpdateStatus({
       status: 'checking',
-      message: '正在检查 GitHub Releases 上的新版本。'
+      message: '正在检查 GitHub Releases 上的新版本。',
+      messageKey: 'update.status.checking'
     });
   });
 
   autoUpdater.on('update-available', (info) => {
     emitUpdateStatus({
       status: 'available',
-      message: '发现新版本。点击“立即更新”后才会下载更新包。',
+      message: '发现新版本。点击"立即更新"后才会下载更新包。',
+      messageKey: 'update.status.available',
       version: updateVersion(info)
     });
   });
@@ -208,14 +213,18 @@ function registerAutoUpdater(): void {
     emitUpdateStatus({
       status: 'not-available',
       message: '当前已经是最新版本。',
+      messageKey: 'update.status.notAvailable',
       version: updateVersion(info)
     });
   });
 
   autoUpdater.on('download-progress', (progress: ProgressInfo) => {
+    const percent = Math.round(progress.percent);
     emitUpdateStatus({
       status: 'downloading',
-      message: `正在下载更新：${Math.round(progress.percent)}%。`,
+      message: `正在下载更新：${percent}%。`,
+      messageKey: 'update.status.downloading',
+      messageParams: { percent },
       percent: progress.percent
     });
   });
@@ -224,15 +233,19 @@ function registerAutoUpdater(): void {
     emitUpdateStatus({
       status: 'downloaded',
       message: '更新已下载完成，重启应用后会安装。',
+      messageKey: 'update.status.downloaded',
       version: updateVersion(info),
       percent: 100
     });
   });
 
   autoUpdater.on('error', (error) => {
+    const detail = errorMessage(error);
     emitUpdateStatus({
       status: 'error',
-      message: `更新流程失败：${errorMessage(error)}`
+      message: `更新流程失败：${detail}`,
+      messageKey: 'update.status.error',
+      messageParams: { detail }
     });
   });
 }
@@ -241,7 +254,8 @@ async function checkForUpdates(): Promise<void> {
   if (process.platform !== 'win32') {
     emitUpdateStatus({
       status: 'error',
-      message: '当前只配置了 Windows 版本自动更新。'
+      message: '当前只配置了 Windows 版本自动更新。',
+      messageKey: 'update.status.windowsOnly'
     });
     return;
   }
@@ -249,7 +263,8 @@ async function checkForUpdates(): Promise<void> {
   if (is.dev) {
     emitUpdateStatus({
       status: 'not-available',
-      message: '开发模式不会连接 GitHub 检查更新；请在打包后的 Windows 应用中测试。'
+      message: '开发模式不会连接 GitHub 检查更新；请在打包后的 Windows 应用中测试。',
+      messageKey: 'update.status.devSkipCheck'
     });
     return;
   }
@@ -261,7 +276,8 @@ async function downloadUpdate(): Promise<void> {
   if (process.platform !== 'win32') {
     emitUpdateStatus({
       status: 'error',
-      message: '当前只配置了 Windows 版本自动更新。'
+      message: '当前只配置了 Windows 版本自动更新。',
+      messageKey: 'update.status.windowsOnly'
     });
     return;
   }
@@ -269,7 +285,8 @@ async function downloadUpdate(): Promise<void> {
   if (is.dev) {
     emitUpdateStatus({
       status: 'not-available',
-      message: '开发模式不会下载更新包；请在打包后的 Windows 应用中测试。'
+      message: '开发模式不会下载更新包；请在打包后的 Windows 应用中测试。',
+      messageKey: 'update.status.devSkipDownload'
     });
     return;
   }
@@ -277,7 +294,8 @@ async function downloadUpdate(): Promise<void> {
   if (latestUpdateStatus.status !== 'available') {
     emitUpdateStatus({
       status: 'error',
-      message: '当前没有可下载的新版本，请先检查更新。'
+      message: '当前没有可下载的新版本，请先检查更新。',
+      messageKey: 'update.status.nothingToDownload'
     });
     return;
   }
@@ -304,8 +322,8 @@ function compactMessage(message: string): string {
   return message.replace(/\s+/g, ' ').trim();
 }
 
-function prependProcessLog(processLog: string, answer: string): string {
-  return [processLog, '', '## 讲解结果', '', answer].join('\n');
+function prependProcessLog(processLog: string, answer: string, language: TutorLanguage): string {
+  return [processLog, '', translateProgress('progress.header.result', language), '', answer].join('\n');
 }
 
 function imageProblemContext(answer: string): string {
@@ -349,18 +367,25 @@ function createSessionAndResult(
   });
 
   return {
-    text: prependProcessLog(processLog, answer),
+    text: prependProcessLog(processLog, answer, settings.language),
     sessionId: session.id
   };
 }
 
-function createProgressEmitter(webContents: WebContents, requestId: string): (line: string) => string {
+export type EmitProgress = (key: ProgressMessageKey, params?: Record<string, string | number>) => string;
+
+function createProgressEmitter(
+  webContents: WebContents,
+  requestId: string,
+  language: TutorLanguage
+): EmitProgress {
   const lines: string[] = [];
+  const header = translateProgress('progress.header.process', language);
 
-  return (line: string): string => {
-    lines.push(line);
+  return (key, params): string => {
+    lines.push(translateProgress(key, language, params));
 
-    const text = ['## 处理过程', '', ...lines.map((step, index) => `${index + 1}. ${step}`)].join('\n');
+    const text = [header, '', ...lines.map((step, index) => `${index + 1}. ${step}`)].join('\n');
     webContents.send(IPC_CHANNELS.explainProgress, { requestId, text });
 
     return text;
@@ -391,7 +416,45 @@ function finishCancelableRequest(requestId: string): void {
 }
 
 function cancelActiveRequest(requestId: string): void {
-  activeRequestControllers.get(requestId)?.abort();
+  const controller = activeRequestControllers.get(requestId);
+
+  if (!controller) {
+    return;
+  }
+
+  controller.abort();
+  // Notify the renderer immediately so the UI state machine can clean up
+  // without waiting for the IPC handler's promise to reject.
+  mainWindow?.webContents.send(IPC_CHANNELS.requestCancelled, {
+    requestId,
+    reason: 'user-cancel'
+  });
+}
+
+function isTrustedSender(event: Electron.IpcMainInvokeEvent): boolean {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return false;
+  }
+
+  if (event.sender !== mainWindow.webContents) {
+    return false;
+  }
+
+  // Reject IPC arriving from sub-frames; only the main frame is allowed to
+  // hit privileged channels (file dialogs, app quit, model calls, etc.).
+  const senderFrame = event.senderFrame;
+
+  if (senderFrame && senderFrame !== mainWindow.webContents.mainFrame) {
+    return false;
+  }
+
+  return true;
+}
+
+function ensureTrustedSender(event: Electron.IpcMainInvokeEvent): void {
+  if (!isTrustedSender(event)) {
+    throw new Error('IPC 调用来源未通过校验，已拒绝。');
+  }
 }
 
 function isProxyMode(settings: TutorSettings): boolean {
@@ -501,12 +564,12 @@ async function runPromptEvalRequest(request: RunPromptEvalRequest, signal: Abort
 async function captureRegionForRequest(
   request: Pick<ExplainRequest, 'region'>,
   signal: AbortSignal,
-  emitProgress: (line: string) => string
+  emitProgress: EmitProgress
 ): Promise<{ dataUrl: string; processLog: string }> {
-  let latestProcessLog = emitProgress(`准备识别，只处理当前框选区域：${regionText(request.region)}。`);
+  let latestProcessLog = emitProgress('progress.captureRegion', { region: regionText(request.region) });
 
   mainWindow?.webContents.send(IPC_CHANNELS.setCaptureUiVisible, false);
-  latestProcessLog = emitProgress('正在隐藏应用控制层，避免把按钮和结果窗口截入图片。');
+  latestProcessLog = emitProgress('progress.hidingChrome');
 
   let dataUrl: string;
 
@@ -519,7 +582,7 @@ async function captureRegionForRequest(
     mainWindow?.webContents.send(IPC_CHANNELS.setCaptureUiVisible, true);
   }
 
-  latestProcessLog = emitProgress('已完成区域截图，并已恢复应用控制层。');
+  latestProcessLog = emitProgress('progress.regionCapturedRestored');
 
   return { dataUrl, processLog: latestProcessLog };
 }
@@ -528,19 +591,19 @@ async function createOcrPreviewFromDataUrl(
   dataUrl: string,
   settings: TutorSettings,
   signal: AbortSignal,
-  emitProgress: (line: string) => string,
+  emitProgress: EmitProgress,
   reason: OcrPreviewReason,
   sourceMode: InputMode,
   fallbackReason?: string
 ): Promise<OcrPreviewResult> {
   let latestProcessLog = emitProgress(
-    reason === 'image-fallback' ? '正在对同一张截图执行本地 OCR 兜底。' : '正在对截图执行本地 OCR。'
+    reason === 'image-fallback' ? 'progress.ocrFallbackStart' : 'progress.ocrPrimaryStart'
   );
   const ocrResult = await recognizeTextFromDataUrl(dataUrl, settings, signal);
   const recognizedText = ocrResult.recognizedText;
   throwIfAborted(signal);
-  latestProcessLog = emitProgress(`本地 OCR 已完成，OCR 结果长度：${recognizedText.length} 个字符。`);
-  latestProcessLog = emitProgress('已暂停发送第三方文本接口，等待你检查 OCR 识别结果。');
+  latestProcessLog = emitProgress('progress.ocrCompleted', { length: recognizedText.length });
+  latestProcessLog = emitProgress('progress.ocrAwaitConfirm');
 
   return {
     type: 'ocr-preview',
@@ -600,7 +663,8 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC_CHANNELS.getAppVersion, () => app.getVersion());
 
-  ipcMain.handle(IPC_CHANNELS.quitApp, (): void => {
+  ipcMain.handle(IPC_CHANNELS.quitApp, (event): void => {
+    ensureTrustedSender(event);
     stopAnnouncementStream();
     for (const controller of activeRequestControllers.values()) {
       controller.abort();
@@ -609,25 +673,29 @@ function registerIpc(): void {
     app.quit();
   });
 
-  ipcMain.handle(IPC_CHANNELS.saveProxyToken, (_event, rawToken: unknown): ApiRuntimeDefaults => {
+  ipcMain.handle(IPC_CHANNELS.saveProxyToken, (event, rawToken: unknown): ApiRuntimeDefaults => {
+    ensureTrustedSender(event);
     const token = parseProxyToken(rawToken);
 
     saveProxyToken(token);
     return runtimeApiDefaults();
   });
 
-  ipcMain.handle(IPC_CHANNELS.clearProxyToken, (): ApiRuntimeDefaults => {
+  ipcMain.handle(IPC_CHANNELS.clearProxyToken, (event): ApiRuntimeDefaults => {
+    ensureTrustedSender(event);
     clearSavedProxyToken();
     return runtimeApiDefaults();
   });
 
-  ipcMain.handle(IPC_CHANNELS.setDebugMode, (_event, rawEnabled: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.setDebugMode, (event, rawEnabled: unknown) => {
+    ensureTrustedSender(event);
     const enabled = parseBooleanFlag(rawEnabled, 'debugMode');
 
     setScreenshotDebugMode(Boolean(enabled));
   });
 
-  ipcMain.handle(IPC_CHANNELS.setMousePassthrough, (_event, rawIgnored: unknown): void => {
+  ipcMain.handle(IPC_CHANNELS.setMousePassthrough, (event, rawIgnored: unknown): void => {
+    ensureTrustedSender(event);
     const ignored = parseBooleanFlag(rawIgnored, 'mousePassthrough');
 
     setMousePassthrough(ignored);
@@ -693,7 +761,8 @@ function registerIpc(): void {
 
   ipcMain.handle(
     IPC_CHANNELS.exportStudyBackup,
-    async (_event, rawBackup: unknown): Promise<{ saved: boolean; path?: string }> => {
+    async (event, rawBackup: unknown): Promise<{ saved: boolean; path?: string }> => {
+      ensureTrustedSender(event);
       const backup = parseStudyLibraryBackup(rawBackup);
 
       if (!mainWindow) {
@@ -719,7 +788,8 @@ function registerIpc(): void {
 
   ipcMain.handle(
     IPC_CHANNELS.importStudyBackup,
-    async (): Promise<{ imported: boolean; backup?: StudyLibraryBackup }> => {
+    async (event): Promise<{ imported: boolean; backup?: StudyLibraryBackup }> => {
+      ensureTrustedSender(event);
       if (!mainWindow) {
         throw new Error('主窗口不可用，请稍后重试。');
       }
@@ -790,7 +860,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC_CHANNELS.recognizeRegion, async (event, rawRequest: unknown): Promise<OcrPreviewResult> => {
     const request = parseRecognizeRegionRequest(rawRequest);
     const signal = beginCancelableRequest(request.requestId);
-    const emitProgress = createProgressEmitter(event.sender, request.requestId);
+    const emitProgress = createProgressEmitter(event.sender, request.requestId, request.settings.language);
 
     try {
       const { dataUrl } = await captureRegionForRequest(request, signal, emitProgress);
@@ -812,7 +882,7 @@ function registerIpc(): void {
     async (event, rawRequest: unknown): Promise<ExplainResult> => {
       const request = parseExplainRecognizedTextRequest(rawRequest);
       const signal = beginCancelableRequest(request.requestId);
-      const emitProgress = createProgressEmitter(event.sender, request.requestId);
+      const emitProgress = createProgressEmitter(event.sender, request.requestId, request.settings.language);
       const emitAnswerDelta = createAnswerDeltaEmitter(event.sender, request.requestId);
 
       try {
@@ -822,13 +892,13 @@ function registerIpc(): void {
           throw new Error('OCR 结果为空，请重新框选更清晰的题目区域。');
         }
 
-        let latestProcessLog = emitProgress('已收到你确认后的 OCR 文本。');
+        let latestProcessLog = emitProgress('progress.ocrTextReceived');
 
         if (request.reason === 'image-fallback' && request.fallbackReason) {
-          latestProcessLog = emitProgress(`此前图片接口失败原因：${compactMessage(request.fallbackReason)}`);
+          latestProcessLog = emitProgress('progress.imageFallbackReason', { reason: compactMessage(request.fallbackReason) });
         }
 
-        latestProcessLog = emitProgress('正在将确认后的 OCR 文本发送给第三方文本接口进行题目讲解。');
+        latestProcessLog = emitProgress('progress.ocrTextSending');
         const answer = await explainTextRequest(
           confirmedOcrPrompt(recognizedText, request.reason),
           request.settings,
@@ -836,9 +906,9 @@ function registerIpc(): void {
           emitAnswerDelta
         );
         throwIfAborted(signal);
-        latestProcessLog = emitProgress('OCR 文本接口请求成功，已生成讲解结果。');
-        latestProcessLog = emitProgress('已创建本题会话，可以继续围绕这道题追问。');
-        latestProcessLog = emitProgress('未保存截图到磁盘，也未记录截图内容。');
+        latestProcessLog = emitProgress('progress.ocrTextSuccess');
+        latestProcessLog = emitProgress('progress.sessionCreated');
+        latestProcessLog = emitProgress('progress.noScreenshotSaved');
 
         return createSessionAndResult(
           request.settings,
@@ -858,19 +928,19 @@ function registerIpc(): void {
   ipcMain.handle(IPC_CHANNELS.askFollowUp, async (event, rawRequest: unknown): Promise<FollowUpResult> => {
     const request = parseFollowUpRequest(rawRequest);
     const signal = beginCancelableRequest(request.requestId);
-    const emitProgress = createProgressEmitter(event.sender, request.requestId);
+    const emitProgress = createProgressEmitter(event.sender, request.requestId, request.settings.language);
     const emitAnswerDelta = createAnswerDeltaEmitter(event.sender, request.requestId);
 
     try {
-      let latestProcessLog = emitProgress('当前处于题目会话模式，正在准备发送追问。');
+      let latestProcessLog = emitProgress('progress.followUpSessionMode');
       const context = toFollowUpContext(request.sessionId);
 
-      latestProcessLog = emitProgress('不会重新截图，也不会发送原始截图；只发送本题文本上下文、会话历史和你的追问。');
+      latestProcessLog = emitProgress('progress.followUpNoScreenshot');
 
       if (context.previousResponseId && request.settings.apiMode !== 'chat-completions') {
-        latestProcessLog = emitProgress('检测到上一轮 Responses response_id，将优先尝试 previous_response_id 会话续接。');
+        latestProcessLog = emitProgress('progress.followUpResponseIdMode');
       } else {
-        latestProcessLog = emitProgress('当前将使用本地历史上下文模式继续追问。');
+        latestProcessLog = emitProgress('progress.followUpLocalHistory');
       }
 
       const answer = isProxyMode(request.settings)
@@ -879,14 +949,14 @@ function registerIpc(): void {
       throwIfAborted(signal);
 
       if (answer.usedPreviousResponse) {
-        latestProcessLog = emitProgress('追问请求成功，已使用第三方 API 的 previous_response_id 续接本题。');
+        latestProcessLog = emitProgress('progress.followUpSuccessResponseId');
       } else if (context.previousResponseId) {
-        latestProcessLog = emitProgress('已使用本地历史上下文模式完成追问；第三方会话续接不可用或未被采用。');
+        latestProcessLog = emitProgress('progress.followUpFallbackLocal');
       } else {
-        latestProcessLog = emitProgress('追问请求成功，已使用本地历史上下文完成回答。');
+        latestProcessLog = emitProgress('progress.followUpSuccessLocal');
       }
 
-      latestProcessLog = emitProgress('已把本轮追问和回答加入当前题目会话。');
+      latestProcessLog = emitProgress('progress.followUpAddedToSession');
       appendQuestionSessionTurn(request.sessionId, {
         role: 'user',
         content: request.question.trim()
@@ -898,7 +968,7 @@ function registerIpc(): void {
       updateQuestionSessionResponseId(request.sessionId, answer.responseId);
 
       return {
-        text: prependProcessLog(latestProcessLog, answer.text),
+        text: prependProcessLog(latestProcessLog, answer.text, request.settings.language),
         sessionId: request.sessionId
       };
     } finally {
@@ -909,7 +979,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC_CHANNELS.explainRegion, async (event, rawRequest: unknown): Promise<ExplainRegionResult> => {
     const request = parseExplainRequest(rawRequest);
     const signal = beginCancelableRequest(request.requestId);
-    const emitProgress = createProgressEmitter(event.sender, request.requestId);
+    const emitProgress = createProgressEmitter(event.sender, request.requestId, request.settings.language);
     const emitAnswerDelta = createAnswerDeltaEmitter(event.sender, request.requestId);
 
     try {
@@ -917,15 +987,15 @@ function registerIpc(): void {
       let latestProcessLog = processLog;
 
       if (request.settings.inputMode === 'image') {
-        latestProcessLog = emitProgress('当前输入方式：直接发送图片。');
-        latestProcessLog = emitProgress('已将该区域截图转换为 PNG base64 data URL，正在发送给第三方图片接口。');
+        latestProcessLog = emitProgress('progress.imageDirectMode');
+        latestProcessLog = emitProgress('progress.imageDirectSending');
 
         try {
           const answer = await explainImageRequest(dataUrl, request.settings, signal, emitAnswerDelta);
           throwIfAborted(signal);
-          latestProcessLog = emitProgress('图片接口请求成功，未启用 OCR 兜底。');
-          latestProcessLog = emitProgress('已创建本题会话，可以继续围绕这道题追问。');
-          latestProcessLog = emitProgress('未保存截图到磁盘，也未记录截图内容。');
+          latestProcessLog = emitProgress('progress.imageDirectSuccess');
+          latestProcessLog = emitProgress('progress.sessionCreated');
+          latestProcessLog = emitProgress('progress.noScreenshotSaved');
           return createSessionAndResult(
             request.settings,
             'image',
@@ -943,7 +1013,7 @@ function registerIpc(): void {
           // Some third-party providers accept short image requests but fail on larger
           // vision payloads. Keep the screenshot local and let the user confirm OCR text.
           const imageErrorText = errorMessage(imageError);
-          latestProcessLog = emitProgress(`图片接口请求失败，已停止图片直传。失败原因：${compactMessage(imageErrorText)}`);
+          latestProcessLog = emitProgress('progress.imageDirectFailFallback', { reason: compactMessage(imageErrorText) });
           emitAnswerDelta('', true);
           return createOcrPreviewFromDataUrl(
             dataUrl,
@@ -956,7 +1026,7 @@ function registerIpc(): void {
           );
         }
       } else {
-        latestProcessLog = emitProgress('当前输入方式：本地 OCR 后发文字。');
+        latestProcessLog = emitProgress('progress.ocrTextInputMode');
         return createOcrPreviewFromDataUrl(dataUrl, request.settings, signal, emitProgress, 'ocr-mode', 'ocr-text');
       }
     } finally {

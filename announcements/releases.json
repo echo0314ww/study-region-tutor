@@ -1,5 +1,6 @@
 {
   "allAnnouncement": [
+    "release-v2.0.0",
     "release-v1.4.0",
     "release-v1.3.0",
     "release-v1.2.0",
@@ -12,6 +13,13 @@
     "release-v1.0.1"
   ],
   "announcements": [
+    {
+      "id": "release-v2.0.0",
+      "title": "v2.0.0 更新说明",
+      "content": "- 设置向导和版本向导弹出顺序更稳定，结果面板复习反馈补齐“很熟练”。\n- 学习库新增难度和更新日期范围筛选，追问框支持 Ctrl/Cmd+Enter 快捷发送。\n- 设置、结果、公告、向导和重型工具面板按需加载，渲染异常会显示可恢复卡片，不再直接白屏。\n- 代理服务新增监听地址、健康信息隐藏和访问日志配置，Renderer CSP、KaTeX 清理和 Token 失效处理继续加固。\n- 旧文档入口已瘦身：接手请看 docs/START_HERE.md，代理配置示例统一看 .env.example；根目录 open-dev-tabs.bat 已迁移到 scripts/。",
+      "level": "建议查看",
+      "publishedAt": "2026-05-19 23:45"
+    },
     {
       "id": "release-v1.4.0",
       "title": "v1.4.0 更新说明",

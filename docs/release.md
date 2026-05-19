@@ -1,6 +1,16 @@
-# Release Process
+# 发布流程
 
 本文档是正式发布版本时的操作规范。发布检查清单见 `docs/release-checklist.md`。
+
+## 版本号策略
+
+项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/)：
+
+- **MAJOR (`X`)**：破坏性变更。例：移除 IPC 通道、改变设置文件结构、变更代理协议字段、删除已发布的快捷键动作、删除已发布的 i18n key、要求 Node 大版本升级。
+- **MINOR (`Y`)**：向后兼容的新功能或非破坏性流程改动。例：新增设置项、新增 provider、新增 i18n key、UI 重构（行为不变）、新增 OCR 预处理模式。
+- **PATCH (`Z`)**：向后兼容的 bug 修复 / 安全修复 / 文档纠错。例：修复 OCR worker 取消、修补 SSRF 漏洞、修复文案。
+
+在 PR 描述里标注本次改动是 MAJOR / MINOR / PATCH 中的哪一类，并在 `CHANGELOG.md` 中用 `BREAKING:` 前缀标记破坏性变更。任何 MAJOR 发布前必须有迁移说明（`RELEASE_NOTES.md` 顶部注明）。
 
 ## 发布前准备
 
@@ -25,7 +35,7 @@ npm version X.Y.Z --no-git-tag-version
 
 4. 检查向导：
 
-- `src/renderer/src/guides.ts` 是否需要新增当前版本的“本版本新增向导”。
+- `src/renderer/src/guides.ts` 是否需要新增当前版本的"本版本新增向导"。
 - 历史版本向导回顾是否仍保留旧版本条目。
 - 整体功能向导是否需要同步当前主流程。
 - 如果无需更新，在实施记录、提交说明或 `PROJECT_CONTEXT.md` 中写明原因。

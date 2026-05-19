@@ -6,9 +6,26 @@ import type { DragMode, StudyReviewGrade, UiConversationTurn } from '../uiTypes'
 import { HANDLE_NAMES } from '../constants';
 import { AnswerRenderer } from '../AnswerRenderer';
 import { useTranslation } from '../i18n';
+import type { MessageKey } from '../i18n/types';
 import { OcrPreviewForm } from './OcrPreviewForm';
 import { ConversationView } from './ConversationView';
 import { FollowUpBar } from './FollowUpBar';
+
+const RESIZE_LABEL_KEYS: Record<DragMode, MessageKey | undefined> = {
+  n: 'a11y.resizeNorth',
+  s: 'a11y.resizeSouth',
+  e: 'a11y.resizeEast',
+  w: 'a11y.resizeWest',
+  ne: 'a11y.resizeNorthEast',
+  nw: 'a11y.resizeNorthWest',
+  se: 'a11y.resizeSouthEast',
+  sw: 'a11y.resizeSouthWest',
+  move: undefined
+};
+
+function resizeHandleA11yKey(handle: DragMode): MessageKey {
+  return RESIZE_LABEL_KEYS[handle] ?? 'a11y.resultPanel';
+}
 
 export interface ResultPanelProps {
   resultPanel: RegionBounds;
@@ -39,6 +56,7 @@ export interface ResultPanelProps {
   onRetry: () => void;
   onToggleFavorite: () => void;
   onReviewCurrent: (grade: StudyReviewGrade) => void;
+  onCopyText: (text: string) => void;
   onCopyAnswer: () => void;
   onExportAnswer: () => void;
   onPointerEnter: () => void;
@@ -74,6 +92,7 @@ export function ResultPanel({
   onRetry,
   onToggleFavorite,
   onReviewCurrent,
+  onCopyText,
   onCopyAnswer,
   onExportAnswer,
   onPointerEnter,
@@ -109,7 +128,7 @@ export function ResultPanel({
       data-interactive="true"
       className="result-panel"
       role="region"
-      aria-label="result"
+      aria-label={t('a11y.resultPanel')}
       aria-busy={isLoading}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
@@ -134,6 +153,7 @@ export function ResultPanel({
           onPointerDown={(event) => event.stopPropagation()}
           onClick={onClose}
           title={t('app.close')}
+          aria-label={t('app.close')}
         >
           <X size={18} />
         </button>
@@ -155,6 +175,7 @@ export function ResultPanel({
           conversationTurns={conversationTurns}
           progressText={progressText}
           isLoading={isLoading}
+          onCopyText={onCopyText}
         />
       )}
       {!ocrPreview && isLoading && !progressText && conversationTurns.length === 0 && (
@@ -199,7 +220,7 @@ export function ResultPanel({
           key={handle}
           className={`result-resize-handle ${handle}`}
           type="button"
-          aria-label={`resize-result-${handle}`}
+          aria-label={t(resizeHandleA11yKey(handle))}
           onPointerDown={(event) => onPanelPointerDown(event, handle)}
         />
       ))}

@@ -1,0 +1,44 @@
+name: Feature request
+description: Suggest a product, learning workflow, UI, or maintenance improvement.
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What user workflow or maintainer workflow is hard today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior, UI, or documentation you want.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Learning workflow
+        - Screenshot / OCR
+        - API / provider support
+        - Proxy operations
+        - Study library / review
+        - UI / accessibility
+        - Docs / project standards
+        - Other
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Optional. What workaround are you using now?
+  - type: checkboxes
+    id: boundaries
+    attributes:
+      label: Product boundary
+      options:
+        - label: This request is for learning support and does not require hidden windows, proctoring bypass, auto-submit, or auto-click behavior.
+          required: true

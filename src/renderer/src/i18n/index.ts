@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react';
+import { createContext, useCallback, useContext } from 'react';
 import type { MessageKey, Messages, TutorLocale } from './types';
 import { zhCN } from './zh-CN';
 import { en } from './en';
@@ -22,7 +22,7 @@ export function translateMessage(
 
   if (params) {
     for (const [param, value] of Object.entries(params)) {
-      text = text.replace(`{${param}}`, String(value));
+      text = text.split(`{${param}}`).join(String(value));
     }
   }
 
@@ -35,9 +35,11 @@ export function useTranslation(): {
 } {
   const locale = useContext(LocaleContext);
 
-  function t(key: MessageKey, params?: Record<string, string | number>): string {
-    return translateMessage(locale, key, params);
-  }
+  const t = useCallback(
+    (key: MessageKey, params?: Record<string, string | number>): string =>
+      translateMessage(locale, key, params),
+    [locale]
+  );
 
   return { t, locale };
 }

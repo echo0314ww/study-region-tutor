@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Announcement, AnnouncementEvent } from '../../shared/types';
 import { ANNOUNCEMENT_HEALTH_RETRY_MS } from './constants';
 import { loadReadAnnouncementRevision, saveReadAnnouncementRevision } from './uiUtils';
+import { translateMessage } from './i18n';
 
 export function useAnnouncements(announcementSourceUrl: string): {
   announcements: Announcement[];
@@ -129,7 +130,7 @@ export function useAnnouncements(announcementSourceUrl: string): {
       }
 
       if (!health.ok) {
-        setAnnouncementError('公告服务暂不可用，应用会在后台重试连接。');
+        setAnnouncementError(translateMessage('zh-CN', 'announcement.serviceUnavailable'));
         void window.studyTutor.connectAnnouncements('').catch(() => undefined);
         scheduleRetry();
         return;

@@ -3,6 +3,7 @@ import type { GuideKind } from '../uiTypes';
 import { PRODUCT_GUIDE_SEEN_VERSION_KEY, RELEASE_GUIDE_SEEN_VERSION_KEY } from '../constants';
 import type { GuideDefinition } from '../uiTypes';
 import { guideDefinition, hasGuideContent } from '../guides';
+import { readLocalStorageValue, writeLocalStorageValue } from '../uiUtils';
 
 export interface UseGuidesReturn {
   activeGuideKind: GuideKind | null;
@@ -21,11 +22,7 @@ export function useGuides(appVersion: string): UseGuidesReturn {
     (kind: GuideKind): void => {
       if (appVersion && kind !== 'history') {
         const key = kind === 'product' ? PRODUCT_GUIDE_SEEN_VERSION_KEY : RELEASE_GUIDE_SEEN_VERSION_KEY;
-        try {
-          localStorage.setItem(key, appVersion);
-        } catch {
-          // Local storage can be unavailable in hardened environments
-        }
+        writeLocalStorageValue(key, appVersion, `${kind} guide seen state`);
       }
 
       setActiveGuideKind(null);
@@ -51,20 +48,19 @@ export function shouldAutoShowGuide(appVersion: string, currentGuideKind: GuideK
     return null;
   }
 
-  try {
-    const productSeenVersion = localStorage.getItem(PRODUCT_GUIDE_SEEN_VERSION_KEY);
+  const productSeenVersion = readLocalStorageValue(PRODUCT_GUIDE_SEEN_VERSION_KEY);
+  const releaseSeenVersion = readLocalStorageValue(RELEASE_GUIDE_SEEN_VERSION_KEY);
 
-    if (productSeenVersion !== appVersion) {
-      return 'product';
-    }
+  if (productSeenVersion === null || releaseSeenVersion === null) {
+    return null;
+  }
 
-    const releaseSeenVersion = localStorage.getItem(RELEASE_GUIDE_SEEN_VERSION_KEY);
-
-    if (releaseSeenVersion !== appVersion && hasGuideContent('release', appVersion)) {
-      return 'release';
-    }
-  } catch {
+  if (productSeenVersion !== appVersion) {
     return 'product';
+  }
+
+  if (releaseSeenVersion !== appVersion && hasGuideContent('release', appVersion)) {
+    return 'release';
   }
 
   return null;

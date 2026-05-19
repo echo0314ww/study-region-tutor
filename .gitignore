@@ -9,3 +9,25 @@ coverage
 !.env.example
 *.log
 *.traineddata
+!resources/
+!resources/tessdata/
+!resources/tessdata/README.md
+
+# OS detritus
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor / IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# TypeScript incremental cache
+*.tsbuildinfo
+
+# Local logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*

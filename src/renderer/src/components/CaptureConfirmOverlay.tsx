@@ -57,6 +57,9 @@ export function CaptureConfirmOverlay({ region, onConfirm, onCancel }: CaptureCo
           <button className="secondary-button" type="button" onClick={onCancel}>
             {t('toolbar.recapture')}
           </button>
+          <span className="capture-confirm-hint" aria-hidden="true">
+            {t('a11y.captureKeyHint')}
+          </span>
         </div>
       </section>
     </section>

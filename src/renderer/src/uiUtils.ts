@@ -1,3 +1,4 @@
+import { isProxyTokenInvalidMarker, stripProxyTokenInvalidMarker } from '../../shared/errors';
 import type {
   Announcement,
   ApiRuntimeDefaults,
@@ -249,7 +250,7 @@ export function settingsWithPersistedUserSettings(settings: TutorSettings): Tuto
 
 export function loadPersistedSettings(): PersistedTutorSettings {
   try {
-    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    const raw = readLocalStorageValue(SETTINGS_STORAGE_KEY);
 
     return raw ? sanitizePersistedSettings(JSON.parse(raw)) : {};
   } catch {
@@ -258,23 +259,37 @@ export function loadPersistedSettings(): PersistedTutorSettings {
 }
 
 export function savePersistedSettings(settings: TutorSettings): void {
+  writeLocalStorageValue(SETTINGS_STORAGE_KEY, JSON.stringify(pickPersistableSettings(settings)), 'non-sensitive settings');
+}
+
+export function readLocalStorageValue(key: string): string | null {
   try {
-    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(pickPersistableSettings(settings)));
-  } catch (error) {
-    console.warn(`Unable to persist non-sensitive settings: ${error instanceof Error ? error.message : String(error)}`);
+    return localStorage.getItem(key);
+  } catch {
+    return null;
   }
 }
 
-export function effectiveProxyUrl(settings: TutorSettings): string {
-  return settings.proxyUrl.trim() || BUILT_IN_PROXY_URL;
+export function writeLocalStorageValue(key: string, value: string, label: string): boolean {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch (error) {
+    console.warn(`Unable to persist ${label}: ${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  }
 }
 
-export function settingsWithEffectiveProxyUrl(settings: TutorSettings): TutorSettings {
+export function effectiveProxyUrl(settings: TutorSettings, fallbackProxyUrl = ''): string {
+  return settings.proxyUrl.trim() || BUILT_IN_PROXY_URL || fallbackProxyUrl.trim();
+}
+
+export function settingsWithEffectiveProxyUrl(settings: TutorSettings, fallbackProxyUrl = ''): TutorSettings {
   if (settings.apiConnectionMode !== 'proxy') {
     return settings;
   }
 
-  const proxyUrl = effectiveProxyUrl(settings);
+  const proxyUrl = effectiveProxyUrl(settings, fallbackProxyUrl);
 
   return proxyUrl ? { ...settings, proxyUrl } : settings;
 }
@@ -307,19 +322,11 @@ export function hasSelectedDirectApiConfig(defaults: ApiRuntimeDefaults | null, 
 }
 
 export function loadReadAnnouncementRevision(): string {
-  try {
-    return localStorage.getItem(READ_ANNOUNCEMENT_REVISION_KEY) || '';
-  } catch {
-    return '';
-  }
+  return readLocalStorageValue(READ_ANNOUNCEMENT_REVISION_KEY) ?? '';
 }
 
 export function saveReadAnnouncementRevision(revision: string): void {
-  try {
-    localStorage.setItem(READ_ANNOUNCEMENT_REVISION_KEY, revision);
-  } catch (error) {
-    console.warn(`Unable to persist announcement read state: ${error instanceof Error ? error.message : String(error)}`);
-  }
+  writeLocalStorageValue(READ_ANNOUNCEMENT_REVISION_KEY, revision, 'announcement read state');
 }
 
 export function isReleaseAnnouncement(announcement: Announcement): boolean {
@@ -338,32 +345,18 @@ export function announcementCategory(announcement: Announcement): string {
   return isReleaseAnnouncement(announcement) ? '版本公告' : '普通公告';
 }
 
-export function shortcutActionLabel(action: ShortcutAction, t?: (key: MessageKey) => string): string {
-  if (t) {
-    const keys: Record<ShortcutAction, MessageKey> = {
-      'start-capture': 'shortcut.startCapture',
-      'cancel-capture': 'shortcut.cancelCapture',
-      'confirm-capture': 'shortcut.confirmCapture',
-      'toggle-result': 'shortcut.toggleResult',
-      'open-settings': 'shortcut.openSettings',
-      'open-announcements': 'shortcut.openAnnouncements',
-      'finish-question': 'shortcut.finishQuestion'
-    };
-
-    return t(keys[action]);
-  }
-
-  const labels: Record<ShortcutAction, string> = {
-    'start-capture': '开始截图',
-    'cancel-capture': '取消截图/关闭当前操作',
-    'confirm-capture': '确认识别',
-    'toggle-result': '打开/关闭结果',
-    'open-settings': '打开/关闭设置',
-    'open-announcements': '打开/关闭公告',
-    'finish-question': '结束当前题目'
+export function shortcutActionLabel(action: ShortcutAction, t: (key: MessageKey) => string): string {
+  const keys: Record<ShortcutAction, MessageKey> = {
+    'start-capture': 'shortcut.startCapture',
+    'cancel-capture': 'shortcut.cancelCapture',
+    'confirm-capture': 'shortcut.confirmCapture',
+    'toggle-result': 'shortcut.toggleResult',
+    'open-settings': 'shortcut.openSettings',
+    'open-announcements': 'shortcut.openAnnouncements',
+    'finish-question': 'shortcut.finishQuestion'
   };
 
-  return labels[action];
+  return t(keys[action]);
 }
 
 export function shortcutFromKeyboardEvent(event: KeyboardEvent | React.KeyboardEvent): string {
@@ -407,7 +400,11 @@ export function isCanceledError(error: unknown): boolean {
 }
 
 export function isProxyTokenInvalidMessage(message: string): boolean {
-  return message.includes(PROXY_TOKEN_INVALID_MESSAGE);
+  return isProxyTokenInvalidMarker(message) || message.includes(PROXY_TOKEN_INVALID_MESSAGE);
+}
+
+export function cleanProxyTokenInvalidMessage(message: string): string {
+  return stripProxyTokenInvalidMarker(message);
 }
 
 export function isOcrPreviewResult(response: ExplainRegionResult): response is OcrPreviewResult {

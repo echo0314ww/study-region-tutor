@@ -54,8 +54,7 @@ export function AnnouncementPanel({
       ref={trapRef}
       className="announcement-panel"
       role="dialog"
-      aria-modal="true"
-      aria-label="announcement"
+      aria-label={t('announcements.title')}
       data-interactive="true"
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}

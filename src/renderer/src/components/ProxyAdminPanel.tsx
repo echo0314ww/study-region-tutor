@@ -29,7 +29,7 @@ export function ProxyAdminPanel({
   const [detailError, setDetailError] = useState('');
   const hasProxyToken = Boolean(settings.proxyToken.trim()) || Boolean(apiDefaults?.hasProxyToken);
 
-  function serviceUrlSummary(health: ProxyHealthResult | null): string {
+  const serviceUrlSummary = (health: ProxyHealthResult | null): string => {
     if (!health?.serviceUrls) {
       return '';
     }
@@ -43,26 +43,10 @@ export function ProxyAdminPanel({
     return rows
       .map(([label, urls]) => `${label}: ${(urls as string[]).length > 0 ? (urls as string[]).join(', ') : t('proxy.admin.notProvided')}`)
       .join('\n');
-  }
+  };
 
   const summary = useMemo(() => {
     const health = latestHealth;
-
-    function serviceUrlSummaryInner(h: ProxyHealthResult | null): string {
-      if (!h?.serviceUrls) {
-        return '';
-      }
-
-      const rows = [
-        [t('proxy.admin.local'), h.serviceUrls.local || []],
-        [t('proxy.admin.lan'), h.serviceUrls.lan || []],
-        [t('proxy.admin.public'), h.serviceUrls.public || []]
-      ];
-
-      return rows
-        .map(([label, urls]) => `${label}: ${(urls as string[]).length > 0 ? (urls as string[]).join(', ') : t('proxy.admin.notProvided')}`)
-        .join('\n');
-    }
 
     return [
       `${t('proxy.admin.proxyAddress')}: ${currentProxyUrl || t('proxy.admin.notConfigured')}`,
@@ -71,10 +55,11 @@ export function ProxyAdminPanel({
       `Token ${t('proxy.admin.tokenCount')}: ${health?.tokenCount ?? t('proxy.admin.unknown')}`,
       `${t('proxy.admin.rateLimit')}: ${health?.rateLimitEnabled ? t('proxy.admin.enabled') : t('proxy.admin.notEnabledOrUnknown')}`,
       `${t('proxy.admin.announcements')}: ${health?.announcementEnabled === undefined ? t('proxy.admin.unknown') : health.announcementEnabled ? t('proxy.admin.enabledCount', { count: health.announcementCount ?? 0 }) : t('proxy.admin.notEnabled')}`,
-      serviceUrlSummaryInner(health)
+      serviceUrlSummary(health)
     ]
       .filter(Boolean)
       .join('\n');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentProxyUrl, latestHealth, proxyHealthStatus, t]);
 
   const refreshDetails = async (): Promise<void> => {

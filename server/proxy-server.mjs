@@ -10,6 +10,44 @@ import {
   extractApiErrorMessage,
   modelsEndpointCandidatesForBaseUrl
 } from '../src/shared/apiProtocol.mjs';
+import {
+  buildAnthropicImageBody,
+  buildAnthropicTextBody,
+  buildChatImageBody,
+  buildChatTextBody,
+  buildGeminiImageBody,
+  buildGeminiTextBody,
+  buildResponsesFollowUpBody,
+  buildResponsesImageBody,
+  buildResponsesTextBody
+} from '../src/shared/providerBodies.mjs';
+import {
+  resolveBindHost,
+  shouldHideHealthDetails,
+  shouldLogAccess,
+  validateModelsPayload
+} from './proxy-helpers.mjs';
+
+function clientIp(req) {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.length > 0) {
+    return forwarded.split(',')[0].trim();
+  }
+  return req.socket?.remoteAddress || '-';
+}
+
+function logAccess(req, res, durationMs, tokenId) {
+  if (!shouldLogAccess(process.env)) {
+    return;
+  }
+  const method = (req.method || 'GET').padEnd(7);
+  const status = String(res.statusCode || 0).padEnd(3);
+  const ms = Math.max(0, Math.round(durationMs));
+  const path = (req.url || '/').split('?')[0];
+  const ip = clientIp(req);
+  const token = tokenId ? ` token=${tokenId}` : '';
+  console.log(`[access] ${method} ${status} ${ms}ms ${ip} ${path}${token}`);
+}
 
 const DEFAULT_PORT = 8787;
 const DEFAULT_MAX_BODY_MB = 12;
@@ -370,6 +408,7 @@ function unavailableConfigFromError(error, previousConfig) {
 let listeningPort = 0;
 
 function listenOnPort(port) {
+  const bindHost = resolveBindHost(process.env);
   return new Promise((resolveListen, reject) => {
     const cleanup = () => {
       server.off('error', onError);
@@ -380,10 +419,10 @@ function listenOnPort(port) {
     };
 
     server.once('error', onError);
-    server.listen(port, '0.0.0.0', () => {
+    server.listen(port, bindHost, () => {
       cleanup();
       listeningPort = port;
-      console.log(`[proxy] listening on http://0.0.0.0:${port}`);
+      console.log(`[proxy] listening on http://${bindHost}:${port}`);
       resolveListen();
     });
   });
@@ -625,7 +664,7 @@ function extractResponsesText(data) {
 
   const parts = [];
 
-  for (const item of data.output) {
+  for (const item of data.output.slice(0, 200)) {
     if (!isRecord(item) || !Array.isArray(item.content)) {
       continue;
     }
@@ -767,19 +806,6 @@ function extractAnthropicStreamDelta(data) {
   return '';
 }
 
-function imageDataFromDataUrl(dataUrl) {
-  const match = /^data:([^;,]+)(?:;[^,]*)*;base64,(.*)$/s.exec(String(dataUrl || ''));
-
-  if (!match) {
-    throw new Error('Invalid image data URL for the selected API provider.');
-  }
-
-  return {
-    mimeType: match[1],
-    data: match[2]
-  };
-}
-
 function extractStreamResponseId(data) {
   if (!isRecord(data)) {
     return undefined;
@@ -835,7 +861,8 @@ async function listModels(provider) {
   for (const endpoint of candidates) {
     try {
       const response = await fetch(endpoint, {
-        headers: requestHeadersFor(provider, 'application/json', false)
+        headers: requestHeadersFor(provider, 'application/json', false),
+        signal: AbortSignal.timeout(30_000)
       });
       const text = await response.text();
       const data = text ? JSON.parse(text) : undefined;
@@ -1087,63 +1114,50 @@ function withAnthropicThinking(body, payload) {
 
 function buildGeminiExplainBody(payload) {
   const task = payload.task || {};
-  const parts = [];
 
   if (task.type === 'image') {
-    const image = imageDataFromDataUrl(task.imageDataUrl);
-    parts.push({ text: task.userPrompt });
-    parts.push({
-      inline_data: {
-        mime_type: image.mimeType,
-        data: image.data
-      }
-    });
-  } else {
-    parts.push({ text: task.textPrompt });
+    return withGeminiThinking(
+      buildGeminiImageBody({
+        instructions: task.instructions,
+        userPrompt: task.userPrompt,
+        imageDataUrl: task.imageDataUrl
+      }),
+      payload
+    );
   }
 
-  return withGeminiThinking({
-    system_instruction: {
-      parts: [{ text: task.instructions }]
-    },
-    contents: [
-      {
-        role: 'user',
-        parts
-      }
-    ]
-  }, payload);
+  return withGeminiThinking(
+    buildGeminiTextBody({
+      instructions: task.instructions,
+      userText: task.textPrompt
+    }),
+    payload
+  );
 }
 
 function buildAnthropicExplainBody(payload) {
   const task = payload.task || {};
-  const content = [];
 
   if (task.type === 'image') {
-    const image = imageDataFromDataUrl(task.imageDataUrl);
-    content.push({ type: 'text', text: task.userPrompt });
-    content.push({
-      type: 'image',
-      source: {
-        type: 'base64',
-        media_type: image.mimeType,
-        data: image.data
-      }
-    });
-  } else {
-    content.push({ type: 'text', text: task.textPrompt });
+    return withAnthropicThinking(
+      buildAnthropicImageBody({
+        model: payload.model,
+        instructions: task.instructions,
+        userPrompt: task.userPrompt,
+        imageDataUrl: task.imageDataUrl
+      }),
+      payload
+    );
   }
 
-  return withAnthropicThinking({
-    model: payload.model,
-    system: task.instructions,
-    messages: [
-      {
-        role: 'user',
-        content
-      }
-    ]
-  }, payload);
+  return withAnthropicThinking(
+    buildAnthropicTextBody({
+      model: payload.model,
+      instructions: task.instructions,
+      userText: task.textPrompt
+    }),
+    payload
+  );
 }
 
 function buildExplainBody(provider, payload) {
@@ -1160,89 +1174,67 @@ function buildExplainBody(provider, payload) {
   if (provider.apiMode === 'responses') {
     if (task.type === 'image') {
       return withReasoning(
-        {
+        buildResponsesImageBody({
           model: payload.model,
           instructions: task.instructions,
-          input: [
-            {
-              role: 'user',
-              content: [
-                { type: 'input_text', text: task.userPrompt },
-                { type: 'input_image', image_url: task.imageDataUrl, detail: 'auto' }
-              ]
-            }
-          ]
-        },
+          userPrompt: task.userPrompt,
+          imageDataUrl: task.imageDataUrl
+        }),
         payload
       );
     }
 
     return withReasoning(
-      {
+      buildResponsesTextBody({
         model: payload.model,
         instructions: task.instructions,
         input: task.textPrompt
-      },
+      }),
       payload
     );
   }
 
   if (task.type === 'image') {
     return withChatReasoning(
-      {
+      buildChatImageBody({
         model: payload.model,
-        messages: [
-          { role: 'system', content: task.instructions },
-          {
-            role: 'user',
-            content: [
-              { type: 'text', text: task.userPrompt },
-              { type: 'image_url', image_url: { url: task.imageDataUrl } }
-            ]
-          }
-        ]
-      },
+        instructions: task.instructions,
+        userPrompt: task.userPrompt,
+        imageDataUrl: task.imageDataUrl
+      }),
       payload
     );
   }
 
   return withChatReasoning(
-    {
+    buildChatTextBody({
       model: payload.model,
-      messages: [
-        { role: 'system', content: task.instructions },
-        { role: 'user', content: task.textPrompt }
-      ]
-    },
+      instructions: task.instructions,
+      userContent: task.textPrompt
+    }),
     payload
   );
 }
 
 function buildGeminiFollowUpBody(payload) {
-  return withGeminiThinking({
-    system_instruction: {
-      parts: [{ text: payload.instructions }]
-    },
-    contents: [
-      {
-        role: 'user',
-        parts: [{ text: payload.historyPrompt }]
-      }
-    ]
-  }, payload);
+  return withGeminiThinking(
+    buildGeminiTextBody({
+      instructions: payload.instructions,
+      userText: payload.historyPrompt
+    }),
+    payload
+  );
 }
 
 function buildAnthropicFollowUpBody(payload) {
-  return withAnthropicThinking({
-    model: payload.model,
-    system: payload.instructions,
-    messages: [
-      {
-        role: 'user',
-        content: [{ type: 'text', text: payload.historyPrompt }]
-      }
-    ]
-  }, payload);
+  return withAnthropicThinking(
+    buildAnthropicTextBody({
+      model: payload.model,
+      instructions: payload.instructions,
+      userText: payload.historyPrompt
+    }),
+    payload
+  );
 }
 
 function buildFollowUpBody(provider, payload, usePreviousResponse) {
@@ -1256,24 +1248,22 @@ function buildFollowUpBody(provider, payload, usePreviousResponse) {
 
   if (provider.apiMode === 'responses') {
     return withReasoning(
-      {
+      buildResponsesFollowUpBody({
         model: payload.model,
         instructions: payload.instructions,
-        ...(usePreviousResponse ? { previous_response_id: payload.previousResponseId } : {}),
-        input: usePreviousResponse ? payload.questionPrompt : payload.historyPrompt
-      },
+        input: usePreviousResponse ? payload.questionPrompt : payload.historyPrompt,
+        previousResponseId: usePreviousResponse ? payload.previousResponseId : undefined
+      }),
       payload
     );
   }
 
   return withChatReasoning(
-    {
+    buildChatTextBody({
       model: payload.model,
-      messages: [
-        { role: 'system', content: payload.instructions },
-        { role: 'user', content: payload.historyPrompt }
-      ]
-    },
+      instructions: payload.instructions,
+      userContent: payload.historyPrompt
+    }),
     payload
   );
 }
@@ -2063,6 +2053,49 @@ function validateExplainPayload(payload) {
     err.status = 400;
     throw err;
   }
+
+  const task = payload.task;
+
+  if (task.type !== undefined && task.type !== 'image' && task.type !== 'text') {
+    const err = new Error('Invalid task.type: expected "image" or "text".');
+    err.status = 400;
+    throw err;
+  }
+  if (task.imageDataUrl !== undefined) {
+    if (typeof task.imageDataUrl !== 'string') {
+      const err = new Error('Invalid task.imageDataUrl field.');
+      err.status = 400;
+      throw err;
+    }
+    if (!task.imageDataUrl.startsWith('data:image/')) {
+      const err = new Error('task.imageDataUrl must be a data:image/* URL.');
+      err.status = 400;
+      throw err;
+    }
+    // 12 MB upper bound mirrors the proxy's maxBodyBytes guard.
+    if (task.imageDataUrl.length > 12 * 1024 * 1024) {
+      const err = new Error('task.imageDataUrl exceeds the 12 MB limit.');
+      err.status = 413;
+      throw err;
+    }
+  }
+  if (task.textPrompt !== undefined) {
+    if (typeof task.textPrompt !== 'string') {
+      const err = new Error('Invalid task.textPrompt field.');
+      err.status = 400;
+      throw err;
+    }
+    if (task.textPrompt.length > 200_000) {
+      const err = new Error('task.textPrompt exceeds the 200000 character limit.');
+      err.status = 413;
+      throw err;
+    }
+  }
+  if (task.instructions !== undefined && typeof task.instructions !== 'string') {
+    const err = new Error('Invalid task.instructions field.');
+    err.status = 400;
+    throw err;
+  }
 }
 
 function validateFollowUpPayload(payload) {
@@ -2096,6 +2129,7 @@ function validateFollowUpPayload(payload) {
 async function route(req, res) {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   res.__requestOrigin = req.headers.origin;
+  res.__tokenId = '';
 
   if (req.method === 'OPTIONS') {
     sendJson(res, 204, { ok: true });
@@ -2103,41 +2137,50 @@ async function route(req, res) {
   }
 
   if (url.pathname === '/health' && req.method === 'GET') {
+    const hideDetails = shouldHideHealthDetails(process.env);
+
     if (activeConfig.configError) {
+      const data = {
+        status: 'config-error',
+        loadedAt: activeConfig.loadedAt,
+        listeningPort
+      };
+
+      if (!hideDetails) {
+        data.providerCount = 0;
+        data.serviceUrls = serviceUrls(activeConfig);
+        data.announcementEnabled = activeConfig.announcementEnabled;
+        data.announcementCount = activeAnnouncements.length;
+        data.hasAnnouncement = activeAnnouncements.length > 0;
+        data.tokenCount = activeConfig.tokens.length;
+        data.rateLimitEnabled = isRateLimitEnabled(activeConfig);
+      }
+
       sendJson(res, 503, {
         ok: false,
         error: 'Proxy service configuration is invalid.',
-        data: {
-          status: 'config-error',
-          loadedAt: activeConfig.loadedAt,
-          listeningPort,
-          providerCount: 0,
-          serviceUrls: serviceUrls(activeConfig),
-          announcementEnabled: activeConfig.announcementEnabled,
-          announcementCount: activeAnnouncements.length,
-          hasAnnouncement: activeAnnouncements.length > 0,
-          tokenCount: activeConfig.tokens.length,
-          rateLimitEnabled: isRateLimitEnabled(activeConfig)
-        }
+        data
       });
       return;
     }
 
-    sendJson(res, 200, {
-      ok: true,
-      data: {
-        status: 'ok',
-        loadedAt: activeConfig.loadedAt,
-        listeningPort,
-        providerCount: activeConfig.providers.length,
-        serviceUrls: serviceUrls(activeConfig),
-        announcementEnabled: activeConfig.announcementEnabled,
-        announcementCount: activeAnnouncements.length,
-        hasAnnouncement: activeAnnouncements.length > 0,
-        tokenCount: activeConfig.tokens.length,
-        rateLimitEnabled: isRateLimitEnabled(activeConfig)
-      }
-    });
+    const data = {
+      status: 'ok',
+      loadedAt: activeConfig.loadedAt,
+      listeningPort
+    };
+
+    if (!hideDetails) {
+      data.providerCount = activeConfig.providers.length;
+      data.serviceUrls = serviceUrls(activeConfig);
+      data.announcementEnabled = activeConfig.announcementEnabled;
+      data.announcementCount = activeAnnouncements.length;
+      data.hasAnnouncement = activeAnnouncements.length > 0;
+      data.tokenCount = activeConfig.tokens.length;
+      data.rateLimitEnabled = isRateLimitEnabled(activeConfig);
+    }
+
+    sendJson(res, 200, { ok: true, data });
     return;
   }
 
@@ -2164,6 +2207,8 @@ async function route(req, res) {
     return;
   }
 
+  res.__tokenId = identity.id || '';
+
   const limit = checkRateLimit(identity);
 
   if (!limit.ok) {
@@ -2187,6 +2232,7 @@ async function route(req, res) {
 
   if (url.pathname === '/models' && req.method === 'POST') {
     const payload = await readJsonBody(req);
+    validateModelsPayload(payload);
     const provider = getProvider(payload.providerId);
     const models = await listModels(provider);
     sendJson(res, 200, { ok: true, data: { models } });
@@ -2211,6 +2257,11 @@ async function route(req, res) {
 }
 
 const server = createServer((req, res) => {
+  const startedAt = Date.now();
+  const finalize = () => logAccess(req, res, Date.now() - startedAt, res.__tokenId);
+  res.once('close', finalize);
+  res.once('finish', finalize);
+
   route(req, res).catch((error) => {
     if (!res.headersSent) {
       sendJson(res, 500, { ok: false, error: errorMessage(error) });

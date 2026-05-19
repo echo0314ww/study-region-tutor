@@ -16,7 +16,8 @@ export type StudyItemStatus = 'new' | 'reviewing' | 'mastered';
 export type StudyDifficulty = 'easy' | 'normal' | 'hard';
 export type StudyReviewGrade = 'again' | 'hard' | 'good' | 'easy';
 export type StudyLibraryExportFormat = 'markdown' | 'anki-csv' | 'obsidian';
-export type ThemeSetting = 'light' | 'dark' | 'system';
+export type ThemeSetting = 'light' | 'dark' | 'system' | 'high-contrast';
+export type FontScaleSetting = 'small' | 'normal' | 'large' | 'extra-large';
 export type ShortcutAction =
   | 'start-capture'
   | 'cancel-capture'
@@ -45,6 +46,7 @@ export interface TutorSettings {
   model: string;
   language: TutorLanguage;
   theme: ThemeSetting;
+  fontScale?: FontScaleSetting;
   reasoningOnly: boolean;
   apiMode: ApiModeSetting;
   apiBaseUrl: string;
@@ -181,6 +183,11 @@ export interface AnswerDeltaEvent {
   reset?: boolean;
 }
 
+export interface RequestCancelledEvent {
+  requestId: string;
+  reason?: string;
+}
+
 export interface QuestionSessionTurn {
   role: SessionRole;
   content: string;
@@ -227,6 +234,13 @@ export type UpdateStatus =
 export interface UpdateStatusEvent {
   status: UpdateStatus;
   message: string;
+  /**
+   * Locale-aware message key. When present the renderer should translate it
+   * using the current locale; the literal `message` is a zh fallback for
+   * older renderers or when the key is missing from the message catalog.
+   */
+  messageKey?: string;
+  messageParams?: Record<string, string | number>;
   version?: string;
   percent?: number;
 }

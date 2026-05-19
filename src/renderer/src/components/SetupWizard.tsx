@@ -85,6 +85,27 @@ export function SetupWizard({
   const modelStatusText = isModelListLoading
     ? t('settings.model.loading')
     : modelListError || (modelOptions.length > 0 ? t('settings.model.loaded', { count: modelOptions.length }) : t('settings.model.notLoaded'));
+  const completionIssues = useMemo(() => {
+    const issues: string[] = [];
+
+    if (isProxyConnection) {
+      if (!currentProxyUrl.trim()) {
+        issues.push(t('proxy.url'));
+      }
+
+      if (!hasProxyToken) {
+        issues.push(t('wizard.proxyTokenNeeded'));
+      }
+    } else if (!directConfigured) {
+      issues.push(t('wizard.localConfigMissing'));
+    }
+
+    if (!settings.model.trim()) {
+      issues.push(modelListError || t('settings.model.select'));
+    }
+
+    return issues;
+  }, [currentProxyUrl, directConfigured, hasProxyToken, isProxyConnection, modelListError, settings.model, t]);
 
   return (
     <section
@@ -93,7 +114,7 @@ export function SetupWizard({
       data-interactive="true"
       role="dialog"
       aria-modal="true"
-      aria-label="first setup wizard"
+      aria-label={t('wizard.firstSetup')}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
     >
@@ -298,6 +319,13 @@ export function SetupWizard({
               ))}
             </div>
             <p className="setup-copy">{t('wizard.shortcutNote')}</p>
+            {completionIssues.length > 0 && (
+              <div className="setup-status warning">
+                {completionIssues.map((issue) => (
+                  <div key={issue}>{issue}</div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -312,7 +340,13 @@ export function SetupWizard({
           {t('wizard.prev')}
         </button>
         {isLastStep ? (
-          <button className="primary-button" type="button" onClick={onComplete} disabled={!canComplete}>
+          <button
+            className="primary-button"
+            type="button"
+            onClick={onComplete}
+            disabled={!canComplete}
+            title={!canComplete && completionIssues.length > 0 ? completionIssues.join('\n') : undefined}
+          >
             <Check size={16} />
             {t('wizard.complete')}
           </button>

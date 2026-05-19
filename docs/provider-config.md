@@ -1,4 +1,4 @@
-# Provider Configuration
+# Provider 配置
 
 本文档记录第三方 API provider 配置方式。代理/ngrok 运维见 `docs/proxy.md`。
 

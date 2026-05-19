@@ -21,12 +21,9 @@
 - [ ] `npm run typecheck`
 - [ ] `npm run lint`
 - [ ] `npm run test`
-- [ ] `npm run build`
+- [ ] `npm run build:check`
 - [ ] `npm run security:check`
-- [ ] `node --check server/proxy-server.mjs`
-- [ ] `node --check server/ngrok-dev.mjs`
-- [ ] `node --check server/runtime-env.mjs`
-- [ ] `node --check scripts/sync-release-notes.mjs`
+- [ ] `npm run syntax:check`
 
 ## 发布后
 

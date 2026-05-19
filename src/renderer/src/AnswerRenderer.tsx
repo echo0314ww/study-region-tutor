@@ -103,11 +103,53 @@ function renderKatex(source: string, displayMode: boolean): string | undefined {
 }
 
 function sanitizeKatexHtml(html: string): string {
-  return html
-    .replace(/<annotation\b[^>]*>[\s\S]*?<\/annotation>/gi, '')
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe>/gi, '')
-    .replace(/\s+on\w+\s*=\s*["'][^"']*["']/gi, '');
+  if (typeof DOMParser === 'undefined') {
+    return html
+      .replace(/<annotation\b[^>]*>[\s\S]*?<\/annotation>/gi, '')
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+      .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe>/gi, '')
+      .replace(/<(?:object|embed|style|link|meta|form)\b[^>]*>[\s\S]*?<\/(?:object|embed|style|link|meta|form)>/gi, '')
+      .replace(/\s+on\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  }
+
+  const DANGEROUS_TAGS = new Set([
+    'SCRIPT', 'IFRAME', 'OBJECT', 'EMBED', 'STYLE', 'LINK', 'META', 'FORM', 'INPUT', 'BUTTON', 'TEXTAREA', 'BASE'
+  ]);
+  const URL_ATTRS = new Set(['href', 'src', 'xlink:href', 'formaction', 'action', 'data', 'background']);
+  const doc = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
+  const root = doc.body.firstElementChild;
+
+  if (!root) {
+    return '';
+  }
+
+  const walk = (node: Element): void => {
+    for (const child of Array.from(node.children)) {
+      if (DANGEROUS_TAGS.has(child.tagName.toUpperCase()) || child.tagName.toLowerCase() === 'annotation') {
+        child.remove();
+        continue;
+      }
+
+      for (const attr of Array.from(child.attributes)) {
+        const name = attr.name.toLowerCase();
+        const value = attr.value;
+
+        if (name.startsWith('on')) {
+          child.removeAttribute(attr.name);
+          continue;
+        }
+
+        if (URL_ATTRS.has(name) && /^\s*(?:javascript|vbscript|data)\s*:/i.test(value)) {
+          child.removeAttribute(attr.name);
+        }
+      }
+
+      walk(child);
+    }
+  };
+
+  walk(root);
+  return root.innerHTML;
 }
 
 function mathTitle(source: string): string {

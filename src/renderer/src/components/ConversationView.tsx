@@ -8,6 +8,7 @@ export interface ConversationViewProps {
   conversationTurns: UiConversationTurn[];
   progressText: string;
   isLoading: boolean;
+  onCopyText: (text: string) => void;
 }
 
 const SCROLL_BOTTOM_THRESHOLD = 24;
@@ -25,7 +26,8 @@ function formatTimestamp(iso?: string): string {
 export function ConversationView({
   conversationTurns,
   progressText,
-  isLoading
+  isLoading,
+  onCopyText
 }: ConversationViewProps): JSX.Element {
   const { t } = useTranslation();
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -89,10 +91,6 @@ export function ConversationView({
     updateScrollButton();
   }, [conversationTurns, progressText, isLoading, updateScrollButton]);
 
-  const handleCopy = useCallback((text: string) => {
-    void navigator.clipboard.writeText(text);
-  }, []);
-
   return (
     <div className="conversation-shell">
       <div className="conversation-list" ref={listRef}>
@@ -115,7 +113,7 @@ export function ConversationView({
                   <button
                     className="chat-copy-btn"
                     type="button"
-                    onClick={() => handleCopy(turn.content)}
+                    onClick={() => onCopyText(turn.content)}
                     title={t('conversation.copy')}
                     aria-label={t('conversation.copy')}
                   >

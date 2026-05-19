@@ -48,7 +48,7 @@ export function GuidePanel({
       data-interactive="true"
       role="dialog"
       aria-modal="true"
-      aria-label="guide"
+      aria-label={t('settings.productGuide')}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
     >

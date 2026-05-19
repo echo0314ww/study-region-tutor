@@ -1,3 +1,6 @@
+import { app } from 'electron';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import Tesseract from 'tesseract.js';
 import type { OcrCandidate, OcrLanguage, OcrPreprocessMode, OcrRecognitionResult, TutorSettings } from '../shared/types';
@@ -15,6 +18,18 @@ interface CachedWorker {
 const WORKER_IDLE_RELEASE_MS = 120000;
 const workerCache = new Map<OcrLanguage, CachedWorker>();
 
+function tessdataPathForLanguage(language: OcrLanguage): string | undefined {
+  const fileName = `${language}.traineddata`;
+  const candidates = [
+    app.isPackaged ? join(process.resourcesPath, 'tessdata') : '',
+    join(app.getAppPath(), 'resources', 'tessdata'),
+    join(process.cwd(), 'resources', 'tessdata'),
+    process.cwd()
+  ].filter(Boolean);
+
+  return candidates.find((candidate) => existsSync(join(candidate, fileName)));
+}
+
 function nowMs(): number {
   return Date.now();
 }
@@ -28,12 +43,16 @@ function workerForLanguage(language: OcrLanguage): CachedWorker {
   }
 
   const startedAt = nowMs();
+  const langPath = tessdataPathForLanguage(language);
   const entry: CachedWorker = {
     language,
     workerPromise: Tesseract.createWorker(language, Tesseract.OEM.LSTM_ONLY, {
+      ...(langPath ? { langPath } : {}),
       logger: () => undefined
     }).then((worker) => {
-      console.log(`[ocr] initialized ${language} worker in ${nowMs() - startedAt}ms`);
+      console.log(
+        `[ocr] initialized ${language} worker in ${nowMs() - startedAt}ms${langPath ? ` using ${langPath}` : ''}`
+      );
       return worker;
     }).catch((error) => {
       if (workerCache.get(language) === entry) {
@@ -72,6 +91,9 @@ async function terminateWorker(language: OcrLanguage, entry: CachedWorker): Prom
   await entry.workerPromise.then((worker) => worker.terminate()).catch(() => undefined);
 }
 
+// Reserved for future graceful shutdown paths; kept for API compatibility.
+void terminateWorker;
+
 function withCachedWorker<T>(
   language: OcrLanguage,
   signal: AbortSignal | undefined,
@@ -82,17 +104,13 @@ function withCachedWorker<T>(
     clearTimeout(entry.idleTimer);
     throwIfAborted(signal);
     const worker = await entry.workerPromise;
-    const onAbort = (): void => {
-      void terminateWorker(language, entry);
-    };
 
     try {
-      signal?.addEventListener('abort', onAbort, { once: true });
       throwIfAborted(signal);
-      return await task(worker);
+      // Race the task against abort so cancel rejects this call without terminating
+      // the shared worker — terminating mid-flight breaks subsequent queued tasks.
+      return await Promise.race([task(worker), abortPromise<T>(signal)]);
     } finally {
-      signal?.removeEventListener('abort', onAbort);
-
       if (workerCache.get(language) === entry) {
         scheduleWorkerRelease(entry);
       }
@@ -469,7 +487,7 @@ export async function recognizeTextFromDataUrl(
     throw new Error(
       [
         '本地 OCR 识别失败。',
-        '请确认网络可访问 Tesseract 语言数据，或稍后重试。首次识别中文可能需要下载 chi_sim 语言包。',
+        '请确认网络可访问 Tesseract 语言数据，或把 chi_sim/eng traineddata 放到 resources/tessdata 后重新打包。',
         `原始错误：${message}`
       ].join('\n')
     );

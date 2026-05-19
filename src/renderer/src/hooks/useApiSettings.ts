@@ -13,6 +13,7 @@ import {
   PROXY_TOKEN_INVALID_MESSAGE
 } from '../constants';
 import {
+  cleanProxyTokenInvalidMessage,
   hasSelectedDirectApiConfig,
   isProxyTokenInvalidMessage,
   savePersistedSettings,
@@ -20,6 +21,7 @@ import {
   settingsWithEffectiveProxyUrl,
   settingsWithPersistedUserSettings
 } from '../uiUtils';
+import { translateMessage } from '../i18n';
 
 export interface UseApiSettingsReturn {
   settings: TutorSettings;
@@ -44,8 +46,8 @@ export interface UseApiSettingsReturn {
   currentProxyUrl: string;
   isProxyConnection: boolean;
   canCompleteSetupWizard: boolean;
-  loadModels: (sourceSettings: TutorSettings) => Promise<void>;
-  refreshApiProviders: (sourceSettings: TutorSettings) => Promise<void>;
+  loadModels: (sourceSettings: TutorSettings, fallbackProxyUrl?: string) => Promise<void>;
+  refreshApiProviders: (sourceSettings: TutorSettings, fallbackProxyUrl?: string) => Promise<void>;
   selectApiConnectionMode: (mode: ApiConnectionMode) => void;
   selectApiProvider: (providerId: string) => void;
   validateProxyConnection: (proxyUrl?: string) => Promise<void>;
@@ -72,14 +74,45 @@ export function useApiSettings(): UseApiSettingsReturn {
   const modelRequestIdRef = useRef(0);
   const proxyHealthRequestIdRef = useRef(0);
   const isModelCustomRef = useRef(false);
-  const setupWizardAutoOpenRef = useRef(false);
-
+  const apiDefaultsRef = useRef<ApiRuntimeDefaults | null>(null);
+  const saveSettingsTimerRef = useRef<number | undefined>(undefined);
   useEffect(() => {
     isModelCustomRef.current = isModelCustom;
   }, [isModelCustom]);
 
   useEffect(() => {
-    savePersistedSettings(settings);
+    apiDefaultsRef.current = apiDefaults;
+  }, [apiDefaults]);
+
+  useEffect(() => {
+    if (saveSettingsTimerRef.current !== undefined) {
+      window.clearTimeout(saveSettingsTimerRef.current);
+    }
+
+    saveSettingsTimerRef.current = window.setTimeout(() => {
+      saveSettingsTimerRef.current = undefined;
+      savePersistedSettings(settings);
+    }, 250);
+
+    return () => {
+      if (saveSettingsTimerRef.current !== undefined) {
+        window.clearTimeout(saveSettingsTimerRef.current);
+        saveSettingsTimerRef.current = undefined;
+      }
+    };
+  }, [settings]);
+
+  useEffect(() => {
+    const onBeforeUnload = (): void => {
+      if (saveSettingsTimerRef.current !== undefined) {
+        window.clearTimeout(saveSettingsTimerRef.current);
+        saveSettingsTimerRef.current = undefined;
+        savePersistedSettings(settings);
+      }
+    };
+
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [settings]);
 
   const isProxyConnection = settings.apiConnectionMode === 'proxy';
@@ -92,10 +125,11 @@ export function useApiSettings(): UseApiSettingsReturn {
       : hasSelectedDirectApiConfig(apiDefaults, settings.providerId));
 
   const clearSavedProxyTokenState = useCallback((message = PROXY_TOKEN_INVALID_MESSAGE): void => {
+    const cleaned = cleanProxyTokenInvalidMessage(message) || PROXY_TOKEN_INVALID_MESSAGE;
     setSettings((current) => ({ ...current, proxyToken: '' }));
     setApiProviders([]);
     setModelOptions([]);
-    setModelListError(message);
+    setModelListError(cleaned);
 
     void window.studyTutor
       .clearProxyToken()
@@ -106,14 +140,14 @@ export function useApiSettings(): UseApiSettingsReturn {
   }, []);
 
   const loadModels = useCallback(
-    async (sourceSettings: TutorSettings): Promise<void> => {
+    async (sourceSettings: TutorSettings, fallbackProxyUrl = apiDefaultsRef.current?.proxyUrl || ''): Promise<void> => {
       const requestId = modelRequestIdRef.current + 1;
       modelRequestIdRef.current = requestId;
       setIsModelListLoading(true);
       setModelListError('');
 
       try {
-        const response = await window.studyTutor.listModels(settingsWithEffectiveProxyUrl(sourceSettings));
+        const response = await window.studyTutor.listModels(settingsWithEffectiveProxyUrl(sourceSettings, fallbackProxyUrl));
 
         if (modelRequestIdRef.current !== requestId) {
           return;
@@ -122,7 +156,7 @@ export function useApiSettings(): UseApiSettingsReturn {
         setModelOptions(response.models);
 
         if (response.models.length === 0) {
-          setModelListError('第三方 API 没有返回可选择的模型。');
+          setModelListError(translateMessage(sourceSettings.language, 'api.errors.modelListEmpty'));
         } else if (!isModelCustomRef.current) {
           const firstModelId = response.models[0]?.id;
 
@@ -145,7 +179,7 @@ export function useApiSettings(): UseApiSettingsReturn {
         }
 
         setModelOptions([]);
-        setModelListError(message || '模型列表获取失败，请检查第三方 API 配置。');
+        setModelListError(message || translateMessage(sourceSettings.language, 'api.errors.modelListFailed'));
       } finally {
         if (modelRequestIdRef.current === requestId) {
           setIsModelListLoading(false);
@@ -156,11 +190,11 @@ export function useApiSettings(): UseApiSettingsReturn {
   );
 
   const refreshApiProviders = useCallback(
-    async (sourceSettings: TutorSettings): Promise<void> => {
+    async (sourceSettings: TutorSettings, fallbackProxyUrl = apiDefaultsRef.current?.proxyUrl || ''): Promise<void> => {
       setModelListError('');
 
       try {
-        const providers = await window.studyTutor.listApiProviders(settingsWithEffectiveProxyUrl(sourceSettings));
+        const providers = await window.studyTutor.listApiProviders(settingsWithEffectiveProxyUrl(sourceSettings, fallbackProxyUrl));
         const enteredProxyToken = sourceSettings.proxyToken.trim();
         let shouldClearEnteredProxyToken = false;
 
@@ -196,7 +230,7 @@ export function useApiSettings(): UseApiSettingsReturn {
         setSettings(nextSettings);
 
         if (nextSettings.providerId || nextSettings.apiConnectionMode === 'direct') {
-          void loadModels(nextSettings);
+          void loadModels(nextSettings, fallbackProxyUrl);
         }
       } catch (caught) {
         const message = caught instanceof Error ? caught.message : String(caught);
@@ -208,7 +242,7 @@ export function useApiSettings(): UseApiSettingsReturn {
 
         setApiProviders([]);
         setModelOptions([]);
-        setModelListError(message || 'API 服务商列表获取失败，请检查代理地址、Token 或本地 API 配置。');
+        setModelListError(message || translateMessage(sourceSettings.language, 'api.errors.providerListFailed'));
       }
     },
     [clearSavedProxyTokenState, loadModels]
@@ -218,17 +252,17 @@ export function useApiSettings(): UseApiSettingsReturn {
     (message: string): string => {
       const provider = apiProviders.find((item) => item.id === settings.providerId);
 
-      if (!provider || apiProviders.length < 2 || message.includes('切换到其他 API')) {
+      if (!provider || apiProviders.length < 2 || message.includes('切换到其他 API') || message.includes('switch to a different provider')) {
         return message;
       }
 
       return [
         message,
         '',
-        `提示：当前使用的 API 服务商是「${provider.name}」。如果该服务商持续失败，可以在设置中切换到其他 API 后点击重试。`
+        translateMessage(settings.language, 'api.errors.providerSwitchHint', { provider: provider.name })
       ].join('\n');
     },
-    [apiProviders, settings.providerId]
+    [apiProviders, settings.language, settings.providerId]
   );
 
   const validateProxyConnection = useCallback(
@@ -236,7 +270,7 @@ export function useApiSettings(): UseApiSettingsReturn {
       if (!proxyUrl) {
         proxyHealthRequestIdRef.current += 1;
         setProxyHealthStatus('error');
-        setProxyHealthMessage('未配置代理服务地址。');
+        setProxyHealthMessage(translateMessage(settings.language, 'api.errors.proxyNotConfigured'));
         return;
       }
 
@@ -263,7 +297,7 @@ export function useApiSettings(): UseApiSettingsReturn {
         setProxyHealthMessage(caught instanceof Error ? caught.message : String(caught));
       }
     },
-    [currentProxyUrl]
+    [currentProxyUrl, settings.language]
   );
 
   const selectApiConnectionMode = useCallback(
@@ -344,12 +378,13 @@ export function useApiSettings(): UseApiSettingsReturn {
           return;
         }
 
+        apiDefaultsRef.current = defaults;
         setApiDefaults(defaults);
         sourceSettings = settingsWithPersistedUserSettings(settingsWithApiDefaults(defaults));
         setSettings(sourceSettings);
 
         if (sourceSettings.apiConnectionMode === 'proxy') {
-          await refreshApiProviders(sourceSettings);
+          await refreshApiProviders(sourceSettings, defaults.proxyUrl);
           setHasInitializedSettings(true);
           return;
         }
@@ -365,7 +400,7 @@ export function useApiSettings(): UseApiSettingsReturn {
         }
 
         const message = caught instanceof Error ? caught.message : String(caught);
-        setModelListError(message || '第三方 API 配置文件读取失败。');
+        setModelListError(message || translateMessage(sourceSettings.language, 'api.errors.configFileFailed'));
         setHasInitializedSettings(true);
         return;
       }
@@ -384,32 +419,6 @@ export function useApiSettings(): UseApiSettingsReturn {
       isMounted = false;
     };
   }, [loadModels, refreshApiProviders]);
-
-  useEffect(() => {
-    if (!appVersion || !hasInitializedSettings || setupWizardAutoOpenRef.current) {
-      return;
-    }
-
-    try {
-      const setupVersionKey = appVersion.split('.').slice(0, 2).join('.') || appVersion;
-      const completedVersion = localStorage.getItem('study-region-tutor-setup-wizard-completed-version');
-      const dismissedVersion = localStorage.getItem('study-region-tutor-setup-wizard-dismissed-version');
-
-      if (
-        completedVersion === setupVersionKey ||
-        completedVersion === appVersion ||
-        dismissedVersion === setupVersionKey ||
-        dismissedVersion === appVersion
-      ) {
-        return;
-      }
-    } catch {
-      return;
-    }
-
-    setupWizardAutoOpenRef.current = true;
-    setIsSetupWizardOpen(true);
-  }, [appVersion, hasInitializedSettings]);
 
   useEffect(() => {
     if (!isProxyConnection || settingsView !== 'normal') {

@@ -18,6 +18,7 @@ import {
   buildTutorUserPrompt
 } from './prompts';
 import { clearSavedProxyToken, getSavedProxyToken } from './proxyTokenStore';
+import { stampProxyTokenInvalid } from '../shared/errors';
 
 type AnswerDeltaHandler = (text: string) => void;
 type ProxyTokenSource = 'settings' | 'env' | 'saved';
@@ -91,14 +92,14 @@ function proxyToken(settings: TutorSettings): ProxyTokenSelection {
 function handleUnauthorizedProxyResponse(selection: ProxyTokenSelection): never {
   if (selection.source === 'saved') {
     clearSavedProxyToken();
-    throw new Error(SAVED_PROXY_TOKEN_INVALID_MESSAGE);
+    throw new Error(stampProxyTokenInvalid(SAVED_PROXY_TOKEN_INVALID_MESSAGE));
   }
 
   if (selection.source === 'env') {
-    throw new Error(ENV_PROXY_TOKEN_INVALID_MESSAGE);
+    throw new Error(stampProxyTokenInvalid(ENV_PROXY_TOKEN_INVALID_MESSAGE));
   }
 
-  throw new Error(ENTERED_PROXY_TOKEN_INVALID_MESSAGE);
+  throw new Error(stampProxyTokenInvalid(ENTERED_PROXY_TOKEN_INVALID_MESSAGE));
 }
 
 function isUnauthorizedProxyResponse(response: Response): boolean {

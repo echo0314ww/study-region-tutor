@@ -25,6 +25,7 @@ import type {
   RecognizeRegionRequest,
   ProxyHealthResult,
   RegionBounds,
+  RequestCancelledEvent,
   RunDiagnosticsRequest,
   RunPromptEvalRequest,
   RunPromptEvalResult,
@@ -102,6 +103,11 @@ const api = {
     const listener = (_event: Electron.IpcRendererEvent, delta: AnswerDeltaEvent): void => callback(delta);
     ipcRenderer.on(IPC_CHANNELS.answerDelta, listener);
     return () => ipcRenderer.off(IPC_CHANNELS.answerDelta, listener);
+  },
+  onRequestCancelled: (callback: (event: RequestCancelledEvent) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: RequestCancelledEvent): void => callback(payload);
+    ipcRenderer.on(IPC_CHANNELS.requestCancelled, listener);
+    return () => ipcRenderer.off(IPC_CHANNELS.requestCancelled, listener);
   },
   onCaptureUiVisible: (callback: (visible: boolean) => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, visible: boolean): void => callback(visible);

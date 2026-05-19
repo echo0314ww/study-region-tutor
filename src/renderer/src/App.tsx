@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ExportConversationRequest, RegionBounds } from '../../shared/types';
 import type { FloatingPosition } from './uiTypes';
 import { DEFAULT_REGION, SETUP_WIZARD_COMPLETED_VERSION_KEY, SETUP_WIZARD_DISMISSED_VERSION_KEY } from './constants';
@@ -7,6 +7,8 @@ import {
   clampRegion,
   clampResultPanel,
   defaultResultPanel,
+  readLocalStorageValue,
+  writeLocalStorageValue,
   shortcutBindings
 } from './uiUtils';
 import { useAnnouncements } from './useAnnouncements';
@@ -20,11 +22,6 @@ import { CaptureConfirmOverlay } from './components/CaptureConfirmOverlay';
 import { ConfirmModal } from './components/ConfirmModal';
 import { DragCaptureOverlay } from './components/DragCaptureOverlay';
 import { Toolbar } from './components/Toolbar';
-import { AnnouncementPanel } from './components/AnnouncementPanel';
-import { ResultPanel } from './components/ResultPanel';
-import { SettingsPanel } from './components/SettingsPanel';
-import { GuidePanel } from './components/GuidePanel';
-import { SetupWizard } from './components/SetupWizard';
 import { ToastContainer } from './components/Toast';
 import {
   useApiSettings,
@@ -37,6 +34,22 @@ import {
   useConfirmDialog
 } from './hooks';
 import { useToast } from './hooks/useToast';
+
+const AnnouncementPanel = lazy(() =>
+  import('./components/AnnouncementPanel').then((module) => ({ default: module.AnnouncementPanel }))
+);
+const GuidePanel = lazy(() =>
+  import('./components/GuidePanel').then((module) => ({ default: module.GuidePanel }))
+);
+const ResultPanel = lazy(() =>
+  import('./components/ResultPanel').then((module) => ({ default: module.ResultPanel }))
+);
+const SettingsPanel = lazy(() =>
+  import('./components/SettingsPanel').then((module) => ({ default: module.SettingsPanel }))
+);
+const SetupWizard = lazy(() =>
+  import('./components/SetupWizard').then((module) => ({ default: module.SetupWizard }))
+);
 
 export function App(): JSX.Element {
   const [region, setRegion] = useState(() => clampRegion(DEFAULT_REGION));
@@ -55,9 +68,9 @@ export function App(): JSX.Element {
     [settings.language]
   );
 
-  useTheme(settings.theme ?? 'system');
+  useTheme(settings.theme ?? 'system', settings.fontScale);
   const updateStatus = useUpdateStatus();
-  const { toasts, showToast } = useToast();
+  const { toasts, showToast, dismissToast } = useToast();
 
   const guides = useGuides(appVersion);
 
@@ -203,20 +216,20 @@ export function App(): JSX.Element {
       return;
     }
 
-    try {
-      const setupVersionKey = appVersion.split('.').slice(0, 2).join('.') || appVersion;
-      const completedVersion = localStorage.getItem(SETUP_WIZARD_COMPLETED_VERSION_KEY);
-      const dismissedVersion = localStorage.getItem(SETUP_WIZARD_DISMISSED_VERSION_KEY);
+    const setupVersionKey = appVersion.split('.').slice(0, 2).join('.') || appVersion;
+    const completedVersion = readLocalStorageValue(SETUP_WIZARD_COMPLETED_VERSION_KEY);
+    const dismissedVersion = readLocalStorageValue(SETUP_WIZARD_DISMISSED_VERSION_KEY);
 
-      if (
-        completedVersion === setupVersionKey ||
-        completedVersion === appVersion ||
-        dismissedVersion === setupVersionKey ||
-        dismissedVersion === appVersion
-      ) {
-        return;
-      }
-    } catch {
+    if (completedVersion === null || dismissedVersion === null) {
+      return;
+    }
+
+    if (
+      completedVersion === setupVersionKey ||
+      completedVersion === appVersion ||
+      dismissedVersion === setupVersionKey ||
+      dismissedVersion === appVersion
+    ) {
       return;
     }
 
@@ -225,14 +238,16 @@ export function App(): JSX.Element {
 
   // Proxy health check on settings open
   const apiSettingsView = apiSettings.settingsView;
+  const validateProxyConnection = apiSettings.validateProxyConnection;
+  const proxyHealthRequestIdRef = apiSettings.proxyHealthRequestIdRef;
   useEffect(() => {
     if (!isSettingsOpen || !isProxyConnection || apiSettingsView !== 'normal') {
-      apiSettings.proxyHealthRequestIdRef.current += 1;
+      proxyHealthRequestIdRef.current += 1;
       return;
     }
 
-    void apiSettings.validateProxyConnection();
-  }, [isProxyConnection, isSettingsOpen, apiSettingsView, apiSettings]);
+    void validateProxyConnection();
+  }, [isProxyConnection, isSettingsOpen, apiSettingsView, validateProxyConnection, proxyHealthRequestIdRef]);
 
   // --- Derived values ---
 
@@ -244,33 +259,8 @@ export function App(): JSX.Element {
   // --- Callbacks for child components ---
 
   const copyTextToClipboard = useCallback((text: string): void => {
-    const copyWithTextArea = (): boolean => {
-      const textarea = document.createElement('textarea');
-      textarea.value = text;
-      textarea.setAttribute('readonly', 'true');
-      textarea.style.position = 'fixed';
-      textarea.style.left = '-9999px';
-      document.body.appendChild(textarea);
-      textarea.select();
-
-      try {
-        return document.execCommand('copy');
-      } finally {
-        textarea.remove();
-      }
-    };
-
     if (!navigator.clipboard?.writeText) {
-      try {
-        const copied = copyWithTextArea();
-        if (copied) {
-          showToast(t('export.copied'), 'success');
-        } else {
-          showToast(t('export.clipboardUnavailable'), 'error');
-        }
-      } catch (caught) {
-        showToast(caught instanceof Error ? caught.message : String(caught), 'error');
-      }
+      showToast(t('export.clipboardUnavailable'), 'error');
       return;
     }
 
@@ -278,16 +268,7 @@ export function App(): JSX.Element {
       .writeText(text)
       .then(() => showToast(t('export.copied'), 'success'))
       .catch((caught) => {
-        try {
-          const copied = copyWithTextArea();
-          if (copied) {
-            showToast(t('export.copied'), 'success');
-          } else {
-            showToast(caught instanceof Error ? caught.message : String(caught), 'error');
-          }
-        } catch {
-          showToast(caught instanceof Error ? caught.message : String(caught), 'error');
-        }
+        showToast(caught instanceof Error ? caught.message : String(caught), 'error');
       });
   }, [showToast, t]);
 
@@ -365,11 +346,11 @@ export function App(): JSX.Element {
     }
 
     if (appVersion) {
-      try {
-        localStorage.setItem(SETUP_WIZARD_COMPLETED_VERSION_KEY, appVersion.split('.').slice(0, 2).join('.') || appVersion);
-      } catch {
-        // best-effort
-      }
+      writeLocalStorageValue(
+        SETUP_WIZARD_COMPLETED_VERSION_KEY,
+        appVersion.split('.').slice(0, 2).join('.') || appVersion,
+        'setup wizard completion state'
+      );
     }
 
     apiSettings.setIsSetupWizardOpen(false);
@@ -377,11 +358,11 @@ export function App(): JSX.Element {
 
   const dismissSetupWizard = useCallback((): void => {
     if (appVersion) {
-      try {
-        localStorage.setItem(SETUP_WIZARD_DISMISSED_VERSION_KEY, appVersion.split('.').slice(0, 2).join('.') || appVersion);
-      } catch {
-        // best-effort
-      }
+      writeLocalStorageValue(
+        SETUP_WIZARD_DISMISSED_VERSION_KEY,
+        appVersion.split('.').slice(0, 2).join('.') || appVersion,
+        'setup wizard dismissal state'
+      );
     }
 
     apiSettings.setIsSetupWizardOpen(false);
@@ -520,144 +501,147 @@ export function App(): JSX.Element {
         />
       )}
 
-      {isCaptureUiVisible && guides.activeGuide && (
-        <GuidePanel
-          guide={guides.activeGuide}
-          onSwitchGuide={guides.openGuide}
-          onDismiss={guides.markGuideSeen}
-          onClose={() => guides.markGuideSeen(guides.activeGuide!.kind)}
-          onPointerEnter={enterInteractiveSurface}
-          onPointerLeave={leaveInteractiveSurface}
-        />
-      )}
+      <Suspense fallback={<div className="lazy-panel-fallback" aria-busy="true" aria-label={t('app.loadingPanel')} />}>
+        {isCaptureUiVisible && guides.activeGuide && (
+          <GuidePanel
+            guide={guides.activeGuide}
+            onSwitchGuide={guides.openGuide}
+            onDismiss={guides.markGuideSeen}
+            onClose={() => guides.markGuideSeen(guides.activeGuide!.kind)}
+            onPointerEnter={enterInteractiveSurface}
+            onPointerLeave={leaveInteractiveSurface}
+          />
+        )}
 
-      {isCaptureUiVisible && apiSettings.isSetupWizardOpen && (
-        <SetupWizard
-          settings={settings}
-          apiDefaults={apiSettings.apiDefaults}
-          apiProviders={apiSettings.apiProviders}
-          modelOptions={apiSettings.modelOptions}
-          modelListError={apiSettings.modelListError}
-          isModelListLoading={apiSettings.isModelListLoading}
-          isModelCustom={apiSettings.isModelCustom}
-          proxyHealthStatus={apiSettings.proxyHealthStatus}
-          proxyHealthMessage={apiSettings.proxyHealthMessage}
-          appVersion={appVersion}
-          currentProxyUrl={currentProxyUrl}
-          canComplete={apiSettings.canCompleteSetupWizard}
-          onSettingsChange={apiSettings.setSettings}
-          onSelectApiConnectionMode={apiSettings.selectApiConnectionMode}
-          onSelectApiProvider={apiSettings.selectApiProvider}
-          onRefreshApiProviders={() => void apiSettings.refreshApiProviders(settings)}
-          onLoadModels={() => void apiSettings.loadModels(settings)}
-          onValidateProxyConnection={() => void apiSettings.validateProxyConnection()}
-          onIsModelCustomChange={apiSettings.setIsModelCustom}
-          onComplete={completeSetupWizard}
-          onDismiss={dismissSetupWizard}
-          onPointerEnter={enterInteractiveSurface}
-          onPointerLeave={leaveInteractiveSurface}
-        />
-      )}
+        {isCaptureUiVisible && apiSettings.isSetupWizardOpen && (
+          <SetupWizard
+            settings={settings}
+            apiDefaults={apiSettings.apiDefaults}
+            apiProviders={apiSettings.apiProviders}
+            modelOptions={apiSettings.modelOptions}
+            modelListError={apiSettings.modelListError}
+            isModelListLoading={apiSettings.isModelListLoading}
+            isModelCustom={apiSettings.isModelCustom}
+            proxyHealthStatus={apiSettings.proxyHealthStatus}
+            proxyHealthMessage={apiSettings.proxyHealthMessage}
+            appVersion={appVersion}
+            currentProxyUrl={currentProxyUrl}
+            canComplete={apiSettings.canCompleteSetupWizard}
+            onSettingsChange={apiSettings.setSettings}
+            onSelectApiConnectionMode={apiSettings.selectApiConnectionMode}
+            onSelectApiProvider={apiSettings.selectApiProvider}
+            onRefreshApiProviders={() => void apiSettings.refreshApiProviders(settings)}
+            onLoadModels={() => void apiSettings.loadModels(settings)}
+            onValidateProxyConnection={() => void apiSettings.validateProxyConnection()}
+            onIsModelCustomChange={apiSettings.setIsModelCustom}
+            onComplete={completeSetupWizard}
+            onDismiss={dismissSetupWizard}
+            onPointerEnter={enterInteractiveSurface}
+            onPointerLeave={leaveInteractiveSurface}
+          />
+        )}
 
-      {isCaptureUiVisible && isAnnouncementOpen && (
-        <AnnouncementPanel
-          announcements={announcements}
-          announcementError={announcementError}
-          announcementSourceUrl={announcementSourceUrl}
-          announcementPanelLevel={announcementPanelLevel}
-          expandedAnnouncementIds={expandedAnnouncementIds}
-          onClose={closeAnnouncementPanel}
-          onToggleDetails={toggleAnnouncementDetails}
-          onPointerEnter={enterInteractiveSurface}
-          onPointerLeave={leaveInteractiveSurface}
-        />
-      )}
+        {isCaptureUiVisible && isAnnouncementOpen && (
+          <AnnouncementPanel
+            announcements={announcements}
+            announcementError={announcementError}
+            announcementSourceUrl={announcementSourceUrl}
+            announcementPanelLevel={announcementPanelLevel}
+            expandedAnnouncementIds={expandedAnnouncementIds}
+            onClose={closeAnnouncementPanel}
+            onToggleDetails={toggleAnnouncementDetails}
+            onPointerEnter={enterInteractiveSurface}
+            onPointerLeave={leaveInteractiveSurface}
+          />
+        )}
 
-      {isCaptureUiVisible && isResultOpen && (
-        <ResultPanel
-          resultPanel={resultPanel}
-          isLoading={explainSession.isLoading}
-          isCancelling={explainSession.isCancelling}
-          error={explainSession.error}
-          stoppedMessage={explainSession.stoppedMessage}
-          result={explainSession.result}
-          ocrPreview={explainSession.ocrPreview}
-          conversationTurns={explainSession.conversationTurns}
-          progressText={explainSession.progressText}
-          followUpText={explainSession.followUpText}
-          activeSessionId={explainSession.activeSessionId}
-          canRetry={canRetry}
-          canExport={canExportConversation}
-          exportStatus={explainSession.exportStatus}
-          isCurrentFavorite={studyLib.isCurrentStudyItemFavorite}
-          onClose={() => setIsResultOpen(false)}
-          onPanelPointerDown={onResultPanelPointerDown}
-          onFollowUpTextChange={explainSession.setFollowUpText}
-          onSendFollowUp={() => void explainSession.sendFollowUp()}
-          onSendOcrPreview={() => void explainSession.sendOcrPreview()}
-          onOcrPreviewTextChange={explainSession.handleOcrPreviewTextChange}
-          onOcrPreviewCandidateApply={explainSession.handleOcrPreviewCandidateApply}
-          onOcrPreviewCancel={explainSession.handleOcrPreviewCancel}
-          onStartNextQuestion={() => void explainSession.startNextQuestion()}
-          onEndCurrentQuestion={() => void explainSession.endCurrentQuestion()}
-          onRetry={explainSession.retry}
-          onToggleFavorite={studyLib.toggleCurrentStudyItemFavorite}
-          onReviewCurrent={studyLib.reviewCurrentStudyItem}
-          onCopyAnswer={copyConversationMarkdown}
-          onExportAnswer={() => void exportConversationMarkdown()}
-          onPointerEnter={enterInteractiveSurface}
-          onPointerLeave={leaveInteractiveSurface}
-        />
-      )}
+        {isCaptureUiVisible && isResultOpen && (
+          <ResultPanel
+            resultPanel={resultPanel}
+            isLoading={explainSession.isLoading}
+            isCancelling={explainSession.isCancelling}
+            error={explainSession.error}
+            stoppedMessage={explainSession.stoppedMessage}
+            result={explainSession.result}
+            ocrPreview={explainSession.ocrPreview}
+            conversationTurns={explainSession.conversationTurns}
+            progressText={explainSession.progressText}
+            followUpText={explainSession.followUpText}
+            activeSessionId={explainSession.activeSessionId}
+            canRetry={canRetry}
+            canExport={canExportConversation}
+            exportStatus={explainSession.exportStatus}
+            isCurrentFavorite={studyLib.isCurrentStudyItemFavorite}
+            onClose={() => setIsResultOpen(false)}
+            onPanelPointerDown={onResultPanelPointerDown}
+            onFollowUpTextChange={explainSession.setFollowUpText}
+            onSendFollowUp={() => void explainSession.sendFollowUp()}
+            onSendOcrPreview={() => void explainSession.sendOcrPreview()}
+            onOcrPreviewTextChange={explainSession.handleOcrPreviewTextChange}
+            onOcrPreviewCandidateApply={explainSession.handleOcrPreviewCandidateApply}
+            onOcrPreviewCancel={explainSession.handleOcrPreviewCancel}
+            onStartNextQuestion={() => void explainSession.startNextQuestion()}
+            onEndCurrentQuestion={() => void explainSession.endCurrentQuestion()}
+            onRetry={explainSession.retry}
+            onToggleFavorite={studyLib.toggleCurrentStudyItemFavorite}
+            onReviewCurrent={studyLib.reviewCurrentStudyItem}
+            onCopyText={copyTextToClipboard}
+            onCopyAnswer={copyConversationMarkdown}
+            onExportAnswer={() => void exportConversationMarkdown()}
+            onPointerEnter={enterInteractiveSurface}
+            onPointerLeave={leaveInteractiveSurface}
+          />
+        )}
 
-      {isCaptureUiVisible && isSettingsOpen && (
-        <SettingsPanel
-          settingsPanelRef={settingsPanelRef}
-          settings={settings}
-          settingsView={apiSettings.settingsView}
-          apiDefaults={apiSettings.apiDefaults}
-          apiProviders={apiSettings.apiProviders}
-          modelOptions={apiSettings.modelOptions}
-          modelListError={apiSettings.modelListError}
-          isModelListLoading={apiSettings.isModelListLoading}
-          isModelCustom={apiSettings.isModelCustom}
-          proxyHealthStatus={apiSettings.proxyHealthStatus}
-          proxyHealthMessage={apiSettings.proxyHealthMessage}
-          appVersion={appVersion}
-          updateStatus={updateStatus}
-          diagnosticResult={diagnostics.diagnosticResult}
-          diagnosticError={diagnostics.diagnosticError}
-          isDiagnosticsRunning={diagnostics.isDiagnosticsRunning}
-          studyItems={studyLib.studyItems}
-          settingsPanelPosition={settingsPanelPosition}
-          onSettingsChange={apiSettings.setSettings}
-          onSettingsViewChange={apiSettings.setSettingsView}
-          onProxyHealthStatusChange={apiSettings.setProxyHealthStatus}
-          onProxyHealthMessageChange={apiSettings.setProxyHealthMessage}
-          onIsModelCustomChange={apiSettings.setIsModelCustom}
-          onClose={handleCloseSettings}
-          onSelectApiConnectionMode={apiSettings.selectApiConnectionMode}
-          onSelectApiProvider={apiSettings.selectApiProvider}
-          onRefreshApiProviders={() => void apiSettings.refreshApiProviders(settings)}
-          onLoadModels={() => void apiSettings.loadModels(settings)}
-          onValidateProxyConnection={() => void apiSettings.validateProxyConnection()}
-          onRunDiagnostics={(deepCheck) => void diagnostics.runSettingsDiagnostics(deepCheck)}
-          onCopyDiagnosticReport={copyTextToClipboard}
-          onOpenSetupWizard={openSetupWizard}
-          onRestoreStudyItem={restoreStudyItem}
-          onUpdateStudyItem={studyLib.updateStudyItem}
-          onReviewStudyItem={studyLib.reviewStudyItem}
-          onDeleteStudyItem={studyLib.deleteStudyItem}
-          onClearStudyItems={studyLib.clearStudyItems}
-          onReplaceStudyItems={studyLib.replaceStudyItems}
-          onExportStudyItems={(format, items) => void studyLib.exportStudyItems(format, items)}
-          studyLibraryExportStatus={studyLib.studyLibraryExportStatus}
-          onOpenGuide={guides.openGuide}
-          onDragPointerDown={(event) => onFloatingPointerDown(event, 'settings')}
-          onPointerEnter={enterInteractiveSurface}
-          onPointerLeave={leaveInteractiveSurface}
-        />
-      )}
+        {isCaptureUiVisible && isSettingsOpen && (
+          <SettingsPanel
+            settingsPanelRef={settingsPanelRef}
+            settings={settings}
+            settingsView={apiSettings.settingsView}
+            apiDefaults={apiSettings.apiDefaults}
+            apiProviders={apiSettings.apiProviders}
+            modelOptions={apiSettings.modelOptions}
+            modelListError={apiSettings.modelListError}
+            isModelListLoading={apiSettings.isModelListLoading}
+            isModelCustom={apiSettings.isModelCustom}
+            proxyHealthStatus={apiSettings.proxyHealthStatus}
+            proxyHealthMessage={apiSettings.proxyHealthMessage}
+            appVersion={appVersion}
+            updateStatus={updateStatus}
+            diagnosticResult={diagnostics.diagnosticResult}
+            diagnosticError={diagnostics.diagnosticError}
+            isDiagnosticsRunning={diagnostics.isDiagnosticsRunning}
+            studyItems={studyLib.studyItems}
+            settingsPanelPosition={settingsPanelPosition}
+            onSettingsChange={apiSettings.setSettings}
+            onSettingsViewChange={apiSettings.setSettingsView}
+            onProxyHealthStatusChange={apiSettings.setProxyHealthStatus}
+            onProxyHealthMessageChange={apiSettings.setProxyHealthMessage}
+            onIsModelCustomChange={apiSettings.setIsModelCustom}
+            onClose={handleCloseSettings}
+            onSelectApiConnectionMode={apiSettings.selectApiConnectionMode}
+            onSelectApiProvider={apiSettings.selectApiProvider}
+            onRefreshApiProviders={() => void apiSettings.refreshApiProviders(settings)}
+            onLoadModels={() => void apiSettings.loadModels(settings)}
+            onValidateProxyConnection={() => void apiSettings.validateProxyConnection()}
+            onRunDiagnostics={(deepCheck) => void diagnostics.runSettingsDiagnostics(deepCheck)}
+            onCopyDiagnosticReport={copyTextToClipboard}
+            onOpenSetupWizard={openSetupWizard}
+            onRestoreStudyItem={restoreStudyItem}
+            onUpdateStudyItem={studyLib.updateStudyItem}
+            onReviewStudyItem={studyLib.reviewStudyItem}
+            onDeleteStudyItem={studyLib.deleteStudyItem}
+            onClearStudyItems={studyLib.clearStudyItems}
+            onReplaceStudyItems={studyLib.replaceStudyItems}
+            onExportStudyItems={(format, items) => void studyLib.exportStudyItems(format, items)}
+            studyLibraryExportStatus={studyLib.studyLibraryExportStatus}
+            onOpenGuide={guides.openGuide}
+            onDragPointerDown={(event) => onFloatingPointerDown(event, 'settings')}
+            onPointerEnter={enterInteractiveSurface}
+            onPointerLeave={leaveInteractiveSurface}
+          />
+        )}
+      </Suspense>
 
       {confirm.confirmDialog && (
         <ConfirmModal
@@ -670,7 +654,7 @@ export function App(): JSX.Element {
         />
       )}
 
-      <ToastContainer toasts={toasts} />
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </main>
     </LocaleContext.Provider>
   );

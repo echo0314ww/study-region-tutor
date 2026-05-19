@@ -18,6 +18,12 @@ function expectContains(path, text, label = text) {
   }
 }
 
+function expectNotContains(path, text, label = text) {
+  if (read(path).includes(text)) {
+    fail(`${path} should not contain ${label}`);
+  }
+}
+
 function expectNotInPersistedSettings(secretKey) {
   const source = read('src/renderer/src/uiUtils.ts');
   const match = source.match(/const PERSISTED_SETTING_KEYS = \[([\s\S]*?)\] as const;/);
@@ -39,6 +45,8 @@ expectContains('src/main/index.ts', 'sandbox: true');
 expectContains('src/main/index.ts', 'nodeIntegration: false');
 expectContains('src/main/index.ts', 'webSecurity: true');
 expectContains('src/main/index.ts', 'allowRunningInsecureContent: false');
+expectContains('src/renderer/index.html', "connect-src 'self' http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*", 'restricted renderer connect-src');
+expectNotContains('src/renderer/index.html', 'connect-src \'self\' http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:* https:', 'broad renderer https connect-src');
 expectContains(
   'src/shared/exportConversation.ts',
   '不包含截图、API Key、代理 Token 或代理服务地址',

@@ -129,6 +129,22 @@ describe('study library', () => {
     expect(loadStudyItems()[0]?.id).toBe('legacy-1');
   });
 
+  it('does not throw when localStorage is unavailable', () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    installLocalStorage({
+      getItem: () => {
+        throw new Error('storage disabled');
+      },
+      setItem: () => {
+        throw new Error('quota exceeded');
+      }
+    });
+
+    expect(loadStudyItems()).toEqual([]);
+    expect(() => saveStudyItems([])).not.toThrow();
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('study library'));
+  });
+
   it('upserts study items without persisting secrets from settings', () => {
     const values = new Map<string, string>();
     installLocalStorage({
@@ -238,6 +254,141 @@ describe('study library', () => {
         mistakesOnly: true
       })
     ).toHaveLength(1);
+  });
+
+  it('search index covers both zh and en localized labels', () => {
+    const baseItem = upsertStudyItem([], {
+      id: 'study-1',
+      appVersion: '1.4.0',
+      settings: DEFAULT_SETTINGS,
+      turns: turns('a physics circuit problem')
+    })[0] as StudyItem;
+    const [item] = updateStudyItemMetadata([baseItem], baseItem.id, {
+      subject: 'physics',
+      status: 'reviewing',
+      difficulty: 'hard'
+    });
+
+    // English-speaking user searches by translated label
+    expect(
+      filterStudyItems([item], {
+        query: 'physics',
+        subject: 'all',
+        status: 'all',
+        favoritesOnly: false
+      })
+    ).toHaveLength(1);
+
+    // Chinese-speaking user searches by zh label (legacy index)
+    expect(
+      filterStudyItems([item], {
+        query: '物理',
+        subject: 'all',
+        status: 'all',
+        favoritesOnly: false
+      })
+    ).toHaveLength(1);
+
+    // Status translated label
+    expect(
+      filterStudyItems([item], {
+        query: 'reviewing',
+        subject: 'all',
+        status: 'all',
+        favoritesOnly: false
+      })
+    ).toHaveLength(1);
+
+    // Unrelated query still does not match
+    expect(
+      filterStudyItems([item], {
+        query: 'mathematics',
+        subject: 'all',
+        status: 'all',
+        favoritesOnly: false
+      })
+    ).toHaveLength(0);
+  });
+
+  it('filters by difficulty', () => {
+    const baseItem = upsertStudyItem([], {
+      id: 'study-1',
+      appVersion: '1.4.0',
+      settings: DEFAULT_SETTINGS,
+      turns: turns('一道导数题')
+    })[0] as StudyItem;
+    const [easy] = updateStudyItemMetadata([baseItem], baseItem.id, { difficulty: 'easy' });
+    const [hard] = updateStudyItemMetadata(
+      [{ ...easy, id: 'study-2', updatedAt: easy.updatedAt }],
+      'study-2',
+      { difficulty: 'hard' }
+    );
+    const items = [easy, hard];
+
+    expect(
+      filterStudyItems(items, {
+        query: '',
+        subject: 'all',
+        status: 'all',
+        difficulty: 'hard',
+        favoritesOnly: false
+      }).map((i) => i.id)
+    ).toEqual(['study-2']);
+
+    expect(
+      filterStudyItems(items, {
+        query: '',
+        subject: 'all',
+        status: 'all',
+        difficulty: 'all',
+        favoritesOnly: false
+      })
+    ).toHaveLength(2);
+  });
+
+  it('filters by updated date range (inclusive, day-bounded)', () => {
+    const baseItem = upsertStudyItem([], {
+      id: 'study-1',
+      appVersion: '1.4.0',
+      settings: DEFAULT_SETTINGS,
+      turns: turns('Q1')
+    })[0] as StudyItem;
+    const [a] = updateStudyItemMetadata([baseItem], baseItem.id, {});
+    const itemA: StudyItem = { ...a, id: 'a', updatedAt: '2026-05-10T08:00:00.000Z' };
+    const itemB: StudyItem = { ...a, id: 'b', updatedAt: '2026-05-15T23:59:59.000Z' };
+    const itemC: StudyItem = { ...a, id: 'c', updatedAt: '2026-05-20T12:00:00.000Z' };
+    const items = [itemA, itemB, itemC];
+
+    expect(
+      filterStudyItems(items, {
+        query: '',
+        subject: 'all',
+        status: 'all',
+        favoritesOnly: false,
+        updatedFrom: '2026-05-11'
+      }).map((i) => i.id)
+    ).toEqual(['b', 'c']);
+
+    expect(
+      filterStudyItems(items, {
+        query: '',
+        subject: 'all',
+        status: 'all',
+        favoritesOnly: false,
+        updatedTo: '2026-05-15'
+      }).map((i) => i.id)
+    ).toEqual(['a', 'b']);
+
+    expect(
+      filterStudyItems(items, {
+        query: '',
+        subject: 'all',
+        status: 'all',
+        favoritesOnly: false,
+        updatedFrom: '2026-05-11',
+        updatedTo: '2026-05-19'
+      }).map((i) => i.id)
+    ).toEqual(['b']);
   });
 
   it('normalizes tag text', () => {

@@ -5,6 +5,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    labels:
+      - dependencies
+    commit-message:
+      prefix: deps
+      include: scope
     groups:
       electron-tooling:
         patterns:
@@ -19,9 +24,24 @@ updates:
           - vitest
           - typescript
           - "@vitejs/*"
+    ignore:
+      # Electron major bumps almost always break electron-builder configs,
+      # codesigning, and main-process APIs we use. Drive these manually
+      # against the release-checklist instead of merging Dependabot PRs.
+      - dependency-name: electron
+        update-types: [version-update:semver-major]
+      - dependency-name: electron-builder
+        update-types: [version-update:semver-major]
+      - dependency-name: electron-updater
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    labels:
+      - ci
+    commit-message:
+      prefix: ci
+      include: scope
